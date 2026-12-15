@@ -1,0 +1,22 @@
+my_mis/
+├── config/
+│   └── settings.py
+├── accounts/
+│   ├── migrations/
+│   ├── management/
+│   │   └── commands/
+│   │       └── setup_roles.py
+│   ├── __init__.py
+│   ├── admin.py
+│   ├── forms.py
+│   ├── mixins.py
+│   ├── models.py
+│   ├── services.py
+│   ├── signals.py
+│   ├── urls.py
+│   └── views.py
+└── templates/
+    └── accounts/
+        ├── login.html
+        ├── password_reset_request.html
+        └── password_reset_verify.html

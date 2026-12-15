@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Take Attendance{% endblock %}
+
+{% block extra_css %}
+<style>
+  .status-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+  .status-pill input { display: none; }
+  .status-pill span {
+    display: inline-block; padding: 5px 10px; border-radius: 6px; font-size: 0.78rem;
+    font-weight: 700; cursor: pointer; border: 1px solid #d1d5db; background: #fff; color: #374151;
+  }
+  .status-pill input:checked + span.st-PRESENT { background: #059669; color: #fff; border-color: #059669; }
+  .status-pill input:checked + span.st-ABSENT  { background: #dc2626; color: #fff; border-color: #dc2626; }
+  .status-pill input:checked + span.st-LATE    { background: #d97706; color: #fff; border-color: #d97706; }
+  .status-pill input:checked + span.st-LEAVE   { background: #2563eb; color: #fff; border-color: #2563eb; }
+  .status-pill input:checked + span.st-HOLIDAY { background: #7c3aed; color: #fff; border-color: #7c3aed; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Daily Attendance Roll-Call</h1>
+    <p class="page-subtitle">Switch to any batch to cover for another trainer, or select any past date to edit.</p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'attendance:holiday_create' %}" class="btn btn-outline">Mark Student Holiday / Vacation</a>
+  </div>
+</div>
+
+<!-- Filter Bar -->
+<form method="get" class="filter-bar" style="align-items:flex-end;">
+  <div>
+    <label class="form-label">Date</label>
+    <input type="date" name="date" value="{{ selected_date|date:'Y-m-d' }}" class="form-control">
+  </div>
+  <div>
+    <label class="form-label">View Mode</label>
+    <select name="scope" class="form-control">
+      <option value="my" {% if scope == 'my' %}selected{% endif %}>My Assigned Batches</option>
+      <option value="all" {% if scope == 'all' %}selected{% endif %}>All Batches (Cover Mode)</option>
+    </select>
+  </div>
+  <div>
+    <label class="form-label">Center</label>
+    <select name="center" class="form-control">
+      <option value="">All Centers</option>
+      {% for c in centers %}
+        <option value="{{ c.pk }}" {% if selected_center == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="form-label">Batch</label>
+    <select name="batch" class="form-control">
+      <option value="">All Batches</option>
+      {% for b in batches %}
+        <option value="{{ b.pk }}" {% if selected_batch == b.pk|stringformat:"s" %}selected{% endif %}>{{ b.name }} ({{ b.start_time|time:"h:i A" }})</option>
+      {% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="btn btn-dark">Load Roster</button>
+</form>
+
+<!-- Roll-Call Form -->
+<form method="post">
+  {% csrf_token %}
+  <input type="hidden" name="date" value="{{ selected_date|date:'Y-m-d' }}">
+
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+    <strong>Showing {{ rows|length }} student(s) for {{ selected_date|date:"d M Y" }}</strong>
+    <div class="action-bar">
+      <button type="button" id="mark-all-present" class="btn btn-outline btn-sm">Mark All Present</button>
+      <button type="submit" class="btn btn-primary btn-sm">Save Attendance</button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Student</th>
+          <th>Course / Batch</th>
+          <th>Status</th>
+          <th>Remarks</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <td>
+              <input type="hidden" name="sc_ids" value="{{ row.sc.pk }}">
+              <a href="{% url 'students:student_detail' row.sc.student.pk %}" style="color:#111; font-weight:700; text-decoration:none;">
+                {{ row.sc.student.name }}
+              </a>
+              <br><small style="color:#4b5563;">{{ row.sc.student.short_id }}</small>
+            </td>
+            <td style="font-size:0.84rem;">
+              <span class="badge badge-cat">{{ row.sc.course.code }}</span>
+              {{ row.sc.center.name }} • {{ row.sc.batch.name }}
+            </td>
+            <td>
+              <div class="status-pills">
+                {% for val, label in status_choices %}
+                  <label class="status-pill">
+                    <input type="radio" name="status_{{ row.sc.pk }}" value="{{ val }}" {% if row.status == val %}checked{% endif %}>
+                    <span class="st-{{ val }}">{{ label|slice:":7" }}</span>
+                  </label>
+                {% endfor %}
+              </div>
+            </td>
+            <td>
+              <input type="text" name="remarks_{{ row.sc.pk }}" value="{{ row.remarks }}" class="form-control" placeholder="Optional note..." style="padding:6px 10px; font-size:0.82rem;">
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="4">No active students found for this filter. Try switching to "All Batches (Cover Mode)".</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</form>
+{% endblock %}
+
+{% block extra_js %}
+  <script src="{% static 'attendance/js/attendance.js' %}"></script>
+{% endblock %}

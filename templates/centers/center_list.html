@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Centers{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Centers & Logistics</h1>
+    <p class="page-subtitle">Branches, working PCs/seats, and on-duty counsellors.</p>
+  </div>
+  <div class="action-bar">
+    {% if request.user.is_manager or request.user.is_batch_manager %}
+      <a href="{% url 'centers:capacity_create' %}" class="btn btn-outline">+ Add PC / Seat Capacity</a>
+    {% endif %}
+    {% if request.user.is_manager %}
+      <a href="{% url 'centers:center_create' %}" class="btn btn-primary">+ New Center</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="filter-bar">
+  <input type="text" id="center-search" class="form-control" placeholder="Search center name, address, or counsellor...">
+</div>
+
+<div class="card-grid">
+  {% for center in centers %}
+    <div class="card center-card" data-search="{{ center.name }} {{ center.address }} {% for c in center.present_counsellors.all %}{{ c.username }} {% endfor %}">
+      <div>
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:8px;">
+          <h3 style="font-size:1.1rem;">{{ center.name }}</h3>
+          <span class="badge {% if center.is_active %}badge-active{% else %}badge-inactive{% endif %}">
+            {% if center.is_active %}Active{% else %}Inactive{% endif %}
+          </span>
+        </div>
+
+        <p style="font-size:0.84rem; color:#4b5563; margin-bottom:6px;">
+          <strong>Hours:</strong> {{ center.open_time|time:"h:i A" }} – {{ center.close_time|time:"h:i A" }}
+        </p>
+        {% if center.contact_no %}
+          <p style="font-size:0.84rem; color:#4b5563; margin-bottom:6px;"><strong>Phone:</strong> {{ center.contact_no }}</p>
+        {% endif %}
+
+        <p style="font-size:0.84rem; color:#4b5563; margin-bottom:8px;">
+          <strong>Counsellors Seated:</strong>
+          {% for c in center.present_counsellors.all %}
+            <span class="badge badge-center">{{ c.get_full_name|default:c.username }}</span>
+          {% empty %}
+            <span>None assigned</span>
+          {% endfor %}
+        </p>
+
+        <div class="capacity-list">
+          {% for cap in center.capacities.all %}
+            <div class="capacity-item">
+              <span><strong>{{ cap.category.name }}</strong> ({{ cap.repair_units }} repair)</span>
+              <span><strong>{{ cap.working_units }} / {{ cap.total_units }}</strong> {{ cap.category.resource_label }}</span>
+            </div>
+          {% empty %}
+            <div class="capacity-item">No capacity configured yet.</div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="action-bar" style="padding-top:10px; border-top:1px solid #e5e7eb;">
+        <a href="{% url 'centers:center_detail' center.pk %}" class="btn btn-dark btn-sm">View Details</a>
+        {% if request.user.is_manager %}
+          <a href="{% url 'centers:center_update' center.pk %}" class="btn btn-outline btn-sm">Edit</a>
+          <a href="{% url 'centers:center_delete' center.pk %}" class="btn btn-danger btn-sm">Delete</a>
+        {% endif %}
+      </div>
+    </div>
+  {% empty %}
+    <div class="card">No centers found.</div>
+  {% endfor %}
+</div>
+{% endblock %}

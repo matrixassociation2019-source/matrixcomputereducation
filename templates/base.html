@@ -1,0 +1,77 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}MIS{% endblock %} | Matrix Computer Education</title>
+  <link rel="stylesheet" href="{% static 'css/mis.css' %}">
+  {% block extra_css %}{% endblock %}
+</head>
+<body>
+  <nav class="navbar">
+    <div class="nav-left">
+      <a href="{% url 'dashboard' %}" class="nav-brand">
+        <img src="{% static 'images/matrix.png' %}" alt="Matrix Computer Education">
+      </a>
+      <div class="nav-links">
+        <a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}">Dashboard</a>
+        <a href="{% url 'centers:center_list' %}" class="{% if request.resolver_match.app_name == 'centers' and 'batch' not in request.resolver_match.url_name and 'category' not in request.resolver_match.url_name %}active{% endif %}">Centers</a>
+        <a href="{% url 'centers:batch_list' %}" class="{% if 'batch' in request.resolver_match.url_name %}active{% endif %}">Batches</a>
+        {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_course_manager %}
+        <a href="{% url 'centers:category_list' %}" class="{% if 'category' in request.resolver_match.url_name %}active{% endif %}">Categories</a>
+        {% endif %}
+        <a href="{% url 'courses:course_list' %}" class="{% if request.resolver_match.app_name == 'courses' %}active{% endif %}">Courses</a>
+        {% if request.user.is_manager or request.user.is_counsellor or request.user.is_telecaller %}
+        <a href="{% url 'enquiries:enquiry_list' %}" class="{% if request.resolver_match.app_name == 'enquiries' %}active{% endif %}">Enquiries</a>
+        <a href="{% url 'students:student_list' %}" class="{% if request.resolver_match.app_name == 'students' %}active{% endif %}">Students</a>
+        {% endif %}
+        {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_trainer %}
+        <a href="{% url 'attendance:roll_call' %}" class="{% if request.resolver_match.app_name == 'attendance' %}active{% endif %}">Attendance</a>
+        {% endif %}
+        {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_counsellor %}
+        <a href="{% url 'centers:occupancy_grid' %}" class="{% if request.resolver_match.url_name == 'occupancy_grid' %}active{% endif %}">Batch Grid</a>
+        {% endif %}
+        {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_counsellor %}
+        <a href="{% url 'centers:trainer_availability' %}" class="{% if request.resolver_match.url_name == 'trainer_availability' %}active{% endif %}">Trainer Schedule</a>
+        {% endif %}
+        {% if request.user.is_manager %}
+        <a href="{% url 'attendance:staff_register' %}" class="{% if request.resolver_match.url_name == 'staff_register' or request.resolver_match.url_name == 'staff_shifts' %}active{% endif %}">Staff Attendance</a>
+        {% endif %}
+        {% if request.user.is_manager or request.user.is_exam_manager or request.user.is_trainer %}
+        <a href="{% url 'exams:exam_list' %}" class="{% if request.resolver_match.app_name == 'exams' %}active{% endif %}">Exams</a>
+        {% endif %}
+        <a href="{% url 'students:course_tracker' %}" class="{% if request.resolver_match.url_name == 'course_tracker' %}active{% endif %}">Course Tracker</a>
+      </div>
+    </div>
+
+    <div class="nav-user">
+      <div class="user-meta">
+        <div class="user-name">{{ request.user.get_full_name|default:request.user.username }}</div>
+        {% for role in request.user.role_names %}
+          <span class="role-badge">{{ role }}</span>
+        {% endfor %}
+      </div>
+      <form method="post" action="{% url 'accounts:logout' %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-primary btn-sm">Logout</button>
+      </form>
+    </div>
+  </nav>
+
+  <main class="container">
+    {% if messages %}
+      {% for message in messages %}
+        <div class="alert alert-{{ message.tags|default:'info' }}">
+          <span>{{ message }}</span>
+        </div>
+      {% endfor %}
+    {% endif %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <script src="{% static 'centers/js/centers.js' %}"></script>
+  {% block extra_js %}{% endblock %}
+</body>
+</html>

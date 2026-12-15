@@ -1,0 +1,23 @@
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Local database & student uploads
+db.sqlite3
+media/
+
+# Environment secrets
+.env
+
+# Static build output & logs
+staticfiles/
+*.log
+
+# IDE settings
+.vscode/
+.idea/

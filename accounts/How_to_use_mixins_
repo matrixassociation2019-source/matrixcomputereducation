@@ -1,0 +1,32 @@
+Enquiry List (Counsellor + TeleCaller see only their own):
+
+    class EnquiryListView(OwnRecordsQuerysetMixin, ListView):
+        model = Enquiry
+        owner_lookup_map = {
+            RoleChoices.COUNSELLOR: "assigned_counsellor__user",
+            RoleChoices.TELECALLER: "telecaller__user",
+        }
+
+Batch Student Management (Batch Manager sees & edits all batch student records;
+Trainer sees only their own batches):
+
+    class BatchStudentListView(OwnRecordsQuerysetMixin, ListView):
+        model = Student
+        bypass_roles = [RoleChoices.MANAGER, RoleChoices.BATCH_MANAGER]
+        owner_lookup_map = {
+            RoleChoices.TRAINER: "trainer__user",
+        }
+
+Exam Marks & Certificate Generation (Exam Manager + Manager only):
+    class ExamMarksUpdateView(RoleRequiredMixin, UpdateView):
+        model = ExamRegistration
+        allowed_roles = [RoleChoices.EXAM_MANAGER]
+
+Course Creation & Base Fee Setup (Course Manager + Manager only):
+    class CourseCreateView(RoleRequiredMixin, CreateView):
+        model = Course
+        allowed_roles = [RoleChoices.COURSE_MANAGER]
+
+Delete Views across the entire MIS (Manager only):
+    class StudentDeleteView(ManagerOnlyDeleteMixin, DeleteView):
+        model = Student

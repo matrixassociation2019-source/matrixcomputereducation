@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% block title %}Batch &amp; Trainer Occupancy Grid{% endblock %}
+
+{% block extra_css %}
+<style>
+  .grid-cell-btn {
+    border: none; border-radius: 6px; padding: 6px 12px; font-weight: 700;
+    cursor: pointer; min-width: 42px; font-size: 0.85rem; transition: transform 0.1s;
+  }
+  .grid-cell-btn:hover { transform: scale(1.06); }
+  .occ-empty { background: #f3f4f6; color: #9ca3af; cursor: default; }
+  .occ-green { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+  .occ-amber { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
+  .occ-red   { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+
+  .modal-backdrop {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5);
+    z-index: 1000; align-items: center; justify-content: center; padding: 16px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-card {
+    background: #fff; border-radius: 10px; max-width: 560px; width: 100%;
+    max-height: 80vh; overflow-y: auto; padding: 20px; box-shadow: 0 12px 30px rgba(0,0,0,0.2);
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+{{ cell_students_json|json_script:"occupancy-student-data" }}
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Batch &amp; Trainer Occupancy Grid</h1>
+    <p class="page-subtitle" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:6px;">
+      <span>Usable Capacity:</span>
+      {% for cc in category_capacities %}
+        <span class="badge {% if selected_category == cc.id|stringformat:'s' %}badge-active{% else %}badge-cat{% endif %}">
+          {{ cc.name }}: {{ cc.usable }}
+        </span>
+      {% endfor %}
+    </p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'centers:center_list' %}" class="btn btn-outline">&larr; Centers</a>
+    <a href="{% url 'students:student_admit' %}" class="btn btn-primary">+ Admit Student</a>
+  </div>
+</div>
+
+<!-- Center Filter & Legend -->
+<form method="get" class="filter-bar" style="align-items:center; justify-content:space-between;">
+  <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+    <label class="form-label" for="id_center" style="margin:0;">Filter Center:</label>
+    <select id="id_center" name="center" class="form-control" style="width:auto; min-width:220px;" onchange="this.form.submit()">
+      <option value="">All Centers Combined</option>
+      {% for c in centers %}
+        <option value="{{ c.pk }}" {% if selected_center == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>
+      {% endfor %}
+    </select>
+    <label class="form-label" for="id_category" style="margin:0;">Stream:</label>
+    <select id="id_category" name="category" class="form-control" style="width:auto; min-width:170px;" onchange="this.form.submit()">
+      <option value="">All Streams</option>
+      {% for cat in categories %}
+        <option value="{{ cat.pk }}" {% if selected_category == cat.pk|stringformat:"s" %}selected{% endif %}>{{ cat.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div style="display:flex; gap:8px; flex-wrap:wrap; font-size:0.78rem; font-weight:600;">
+    <span class="badge occ-green">Available (&lt; 75%)</span>
+    <span class="badge occ-amber">Nearly Full (75–99%)</span>
+    <span class="badge occ-red">Full (100%+)</span>
+  </div>
+</form>
+
+<!-- Occupancy Grid Table -->
+<div class="table-wrap">
+  <table style="text-align:center;">
+    <thead>
+      <tr>
+        <th style="text-align:left; min-width:170px;">Batch Time</th>
+        {% for t in trainers %}
+          <th>{{ t.get_full_name|default:t.username }}</th>
+        {% endfor %}
+        <th>Unassigned</th>
+        <th style="min-width:130px;">Batch Total / Cap.</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in grid_rows %}
+        <tr>
+          <td style="text-align:left;">
+            <strong>{{ row.batch.name }}</strong><br>
+            <small style="color:#4b5563;">{{ row.batch.start_time|time:"h:i A" }} &ndash; {{ row.batch.end_time|time:"h:i A" }}</small>
+          </td>
+
+          {% for cell in row.cells %}
+            <td>
+              {% if cell.count > 0 %}
+                <button type="button"
+                        class="grid-cell-btn occ-{{ row.status_color }} open-slot-modal"
+                        data-key="{{ cell.key }}"
+                        data-title="{{ row.batch.name }} — {{ cell.trainer_name }}">
+                  {{ cell.count }}
+                </button>
+              {% else %}
+                <span class="grid-cell-btn occ-empty">0</span>
+              {% endif %}
+            </td>
+          {% endfor %}
+
+          <td>
+            {% if row.unassigned_count > 0 %}
+              <button type="button"
+                      class="grid-cell-btn occ-amber open-slot-modal"
+                      data-key="{{ row.unassigned_key }}"
+                      data-title="{{ row.batch.name }} — Unassigned Trainer">
+                {{ row.unassigned_count }}
+              </button>
+            {% else %}
+              <span class="grid-cell-btn occ-empty">0</span>
+            {% endif %}
+          </td>
+
+          <td>
+            <span class="badge occ-{{ row.status_color }}" style="font-size:0.85rem; padding:6px 10px;">
+              {{ row.row_total }}{% if capacity_limit %} / {{ capacity_limit }}{% endif %}
+            </span>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="10">No active batches found for this center.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<!-- Clickable Slot Student Modal -->
+<div id="slot-modal" class="modal-backdrop">
+  <div class="modal-card">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+      <h3 id="slot-modal-title" style="margin:0;">Students in Batch</h3>
+      <button type="button" id="close-slot-modal" class="btn btn-outline btn-sm">&times; Close</button>
+    </div>
+    <div id="slot-modal-body"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const dataEl = document.getElementById("occupancy-student-data");
+  const studentMap = dataEl ? JSON.parse(dataEl.textContent) : {};
+  const modal = document.getElementById("slot-modal");
+  const modalTitle = document.getElementById("slot-modal-title");
+  const modalBody = document.getElementById("slot-modal-body");
+  const closeBtn = document.getElementById("close-slot-modal");
+
+  document.querySelectorAll(".open-slot-modal").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const students = studentMap[btn.dataset.key] || [];
+      modalTitle.textContent = `${btn.dataset.title} (${students.length})`;
+
+      if (students.length === 0) {
+        modalBody.innerHTML = "<p>No students in this slot.</p>";
+      } else {
+        modalBody.innerHTML = `
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Student</th><th>Course</th><th>Center</th><th>Mobile</th></tr></thead>
+              <tbody>
+                ${students.map(s => `
+                  <tr>
+                    <td><a href="${s.url}" style="color:#d32017; font-weight:700; text-decoration:none;">${s.name}</a> <small>(${s.short_id})</small></td>
+                    <td><span class="badge badge-cat">${s.course}</span></td>
+                    <td>${s.center}</td>
+                    <td>${s.mobile}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>`;
+      }
+      modal.classList.add("open");
+    });
+  });
+
+  const closeModal = () => modal.classList.remove("open");
+  closeBtn?.addEventListener("click", closeModal);
+  modal?.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
+});
+</script>
+{% endblock %}

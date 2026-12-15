@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Exam Types{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Exam Types (100 Marks)</h1>
+    <p class="page-subtitle">Default split is 30 Theory + 70 Practical with ₹250 exam fee.</p>
+  </div>
+  <a href="{% url 'exams:exam_list' %}" class="btn btn-outline">&larr; Back to Exams</a>
+</div>
+
+<div class="card form-card" style="margin-bottom:24px;">
+  <h3 style="margin-bottom:12px;">Create Exam Type</h3>
+  <form method="post">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="alert alert-error">{{ form.non_field_errors|striptags }}</div>{% endif %}
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Exam Name</label>{{ form.name }}</div>
+      <div class="form-group"><label class="form-label">Code</label>{{ form.code }}</div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Max Theory</label>{{ form.max_theory_marks }}</div>
+      <div class="form-group"><label class="form-label">Max Practical</label>{{ form.max_practical_marks }}</div>
+      <div class="form-group"><label class="form-label">Passing Marks</label>{{ form.passing_marks }}</div>
+      <div class="form-group"><label class="form-label">Exam Fee (&#8377;)</label>{{ form.default_exam_fee }}</div>
+    </div>
+    <div class="form-group">
+      <label>{{ form.grants_certificate }} Grants Certificate on Pass</label> &nbsp;&nbsp;
+      <label>{{ form.is_active }} Active</label>
+    </div>
+    <button type="submit" class="btn btn-primary">Save Exam Type</button>
+  </form>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead><tr><th>Code</th><th>Name</th><th>Split (T+P)</th><th>Pass Marks</th><th>Fee</th><th>Certificate?</th></tr></thead>
+    <tbody>
+      {% for et in exam_types %}
+        <tr>
+          <td><span class="badge badge-global">{{ et.code }}</span></td>
+          <td><strong>{{ et.name }}</strong></td>
+          <td>{{ et.max_theory_marks }} + {{ et.max_practical_marks }} = 100</td>
+          <td>{{ et.passing_marks }}</td>
+          <td>&#8377;{{ et.default_exam_fee }}</td>
+          <td>{% if et.grants_certificate %}<span class="badge badge-active">Yes</span>{% else %}No{% endif %}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6">No exam types created yet. Add "Final Course Exam" above.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

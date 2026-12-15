@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Request Duration Extension{% endblock %}
+
+{% block content %}
+<div class="card form-card">
+  <h2 style="margin-bottom:6px;">{% if request.user.is_manager or request.user.is_course_manager %}Extend Course Duration{% else %}Request Course Extension{% endif %}</h2>
+  <p style="font-size:0.86rem; color:#4b5563; margin-bottom:16px;">
+    <strong>{{ sc.student.name }}</strong> &bull; {{ sc.course.name }}<br>
+    Current Expected End: <strong>{{ sc.expected_end_date|date:"d M Y"|default:"TBD" }}</strong> ({{ sc.total_working_days }} working days)
+  </p>
+  <form method="post">
+    {% csrf_token %}
+    <div class="form-group"><label class="form-label">Extra Working Days (Excluding Sundays)</label>{{ form.extra_days }}</div>
+    <div class="form-group"><label class="form-label">Reason</label>{{ form.reason }}</div>
+    <div class="action-bar">
+      <button type="submit" class="btn btn-primary">{% if request.user.is_manager or request.user.is_course_manager %}Apply Extension{% else %}Submit for Approval{% endif %}</button>
+      <a href="{% url 'students:course_tracker' %}" class="btn btn-outline">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

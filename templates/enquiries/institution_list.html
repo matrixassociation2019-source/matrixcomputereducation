@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Schools & Colleges{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Schools & Colleges (Seminar Directory)</h1>
+    <p class="page-subtitle">Track seminar locations and total student enquiries generated per institution.</p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'enquiries:enquiry_list' %}" class="btn btn-outline">← Enquiries</a>
+    <a href="{% url 'enquiries:institution_create' %}" class="btn btn-primary">+ Add School / College</a>
+  </div>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Institution Name</th>
+        <th>Type</th>
+        <th>Area</th>
+        <th>Contact</th>
+        <th>Last Seminar</th>
+        <th>Total Enquiries</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for inst in institutions %}
+        <tr>
+          <td><strong>{{ inst.name }}</strong></td>
+          <td><span class="badge badge-center">{{ inst.get_institution_type_display }}</span></td>
+          <td>{{ inst.area|default:"—" }}</td>
+          <td>{{ inst.contact_person|default:"—" }} {% if inst.contact_no %}({{ inst.contact_no }}){% endif %}</td>
+          <td>{{ inst.last_seminar_date|date:"d M Y"|default:"—" }}</td>
+          <td><strong>{{ inst.enquiry_count }}</strong></td>
+          <td><a href="{% url 'enquiries:institution_update' inst.pk %}" class="btn btn-outline btn-sm">Edit</a></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7">No schools or colleges added yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

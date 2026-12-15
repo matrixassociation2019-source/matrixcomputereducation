@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Manage Staff Shifts{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Staff &amp; Trainer Duty Shifts</h1>
+    <p class="page-subtitle">Add one row for full-day/half-day staff, or multiple rows for split-shift trainers (e.g., 8–12 &amp; 4–9).</p>
+  </div>
+  <a href="{% url 'attendance:staff_register' %}" class="btn btn-outline">&larr; Back to Staff Register</a>
+</div>
+
+<div class="card form-card" style="margin-bottom:24px;">
+  <h3 style="margin-bottom:14px;">Assign Duty Shift</h3>
+  <form method="post">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="alert alert-error">{{ form.non_field_errors|striptags }}</div>{% endif %}
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Staff / Trainer</label>{{ form.staff }}</div>
+      <div class="form-group"><label class="form-label">Center (Optional)</label>{{ form.center }}</div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Shift Label</label>{{ form.shift_label }}</div>
+      <div class="form-group"><label class="form-label">Start Time</label>{{ form.start_time }}</div>
+      <div class="form-group"><label class="form-label">End Time</label>{{ form.end_time }}</div>
+    </div>
+    <div class="form-group"><label>{{ form.is_active }} Active Shift</label></div>
+    <button type="submit" class="btn btn-primary">Add Shift</button>
+  </form>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr><th>Staff / Trainer</th><th>Shift Label</th><th>Center</th><th>Timing</th><th>Action</th></tr>
+    </thead>
+    <tbody>
+      {% for s in shifts %}
+        <tr>
+          <td><strong>{{ s.staff.get_full_name|default:s.staff.username }}</strong></td>
+          <td>{{ s.shift_label }}</td>
+          <td>{{ s.center.name|default:"All Centers" }}</td>
+          <td><strong>{{ s.start_time|time:"h:i A" }} &ndash; {{ s.end_time|time:"h:i A" }}</strong></td>
+          <td>
+            <form method="post" action="{% url 'attendance:staff_shift_delete' s.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-danger btn-sm">Remove</button>
+            </form>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5">No shifts configured yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

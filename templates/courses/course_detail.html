@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}{{ course.name }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <span class="badge badge-cat" style="margin-bottom:6px;">{{ course.category.name }}</span>
+    <h1 class="page-title">[{{ course.code }}] {{ course.name }}</h1>
+    <p class="page-subtitle">Duration: {{ course.duration_display }} • Base Fee: <strong>₹{{ course.course_fee }}</strong></p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'courses:course_list' %}" class="btn btn-outline">← All Courses</a>
+    {% if request.user.is_manager or request.user.is_course_manager %}
+      <a href="{% url 'courses:course_update' course.pk %}" class="btn btn-primary">Edit Course</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h3 style="margin-bottom:10px;">Course Overview & Syllabus</h3>
+  <p style="color:#4b5563; line-height:1.6; white-space:pre-line; margin-bottom:18px;">
+    {{ course.description|default:"No syllabus description added yet." }}
+  </p>
+
+  <div class="capacity-list">
+    <div class="capacity-item">
+      <span><strong>Exam & Certificate Required</strong></span>
+      <span>{% if course.has_exam %}Yes{% else %}No{% endif %}</span>
+    </div>
+    <div class="capacity-item">
+      <span><strong>Status</strong></span>
+      <span>{% if course.is_active %}Active{% else %}Inactive{% endif %}</span>
+    </div>
+    <div class="capacity-item">
+      <span><strong>Last Updated</strong></span>
+      <span>{{ course.updated_at|date:"d M Y, h:i A" }}</span>
+    </div>
+  </div>
+</div>
+{% endblock %}

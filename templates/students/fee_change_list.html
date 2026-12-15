@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Fee Change Requests{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Fee Change Approval Queue</h1>
+    <p class="page-subtitle">Review Counsellor requests to modify locked student fees.</p>
+  </div>
+  <a href="{% url 'students:student_list' %}" class="btn btn-outline">← Students</a>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Student ID</th>
+        <th>Requested By</th>
+        <th>Current → Requested</th>
+        <th>Reason</th>
+        <th>Status</th>
+        <th>Manager Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for req in requests %}
+        <tr>
+          <td><a href="{% url 'students:student_detail' req.target_record_id %}"><strong>Student #{{ req.target_record_id }}</strong></a></td>
+          <td>{{ req.requested_by.username }}</td>
+          <td>₹{{ req.current_amount }} → <strong style="color:#d32017;">₹{{ req.requested_amount }}</strong></td>
+          <td>{{ req.reason }}</td>
+          <td><span class="badge {% if req.status == 'APPROVED' %}badge-active{% elif req.status == 'REJECTED' %}badge-inactive{% else %}badge-center{% endif %}">{{ req.get_status_display }}</span></td>
+          <td>
+            {% if req.status == 'PENDING' %}
+              <form method="post" action="{% url 'students:review_fee_request' req.pk %}" style="display:flex; gap:6px;">
+                {% csrf_token %}
+                <button type="submit" name="action" value="approve" class="btn btn-primary btn-sm">Approve</button>
+                <button type="submit" name="action" value="reject" class="btn btn-outline btn-sm">Reject</button>
+              </form>
+            {% else %}
+              Reviewed by {{ req.reviewed_by.username|default:"—" }}
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6">No fee change requests found.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

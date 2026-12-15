@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}Staff Attendance &amp; Hours{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Staff &amp; Faculty Attendance</h1>
+    <p class="page-subtitle">Track daily In/Out punches, split-shift hours, late reporting, and monthly totals.</p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'attendance:staff_shifts' %}" class="btn btn-dark">Manage Staff Shifts</a>
+    <a href="{% url 'attendance:roll_call' %}" class="btn btn-outline">Student Roll-Call</a>
+  </div>
+</div>
+
+<!-- Filters -->
+<form method="get" class="filter-bar" style="align-items:flex-end;">
+  <div>
+    <label class="form-label">Daily Register Date</label>
+    <input type="date" name="date" value="{{ selected_date|date:'Y-m-d' }}" class="form-control">
+  </div>
+  <div>
+    <label class="form-label">Monthly Summary Month</label>
+    <input type="month" name="month" value="{{ selected_month|date:'Y-m' }}" class="form-control">
+  </div>
+  <button type="submit" class="btn btn-primary">Filter</button>
+</form>
+
+<!-- Daily Register -->
+<h3 style="margin:18px 0 10px;">Daily In/Out Register &mdash; {{ selected_date|date:"d M Y" }}</h3>
+<div class="table-wrap" style="margin-bottom:26px;">
+  <table>
+    <thead>
+      <tr>
+        <th>Staff Member</th>
+        <th>Status</th>
+        <th>Sessions (In &ndash; Out)</th>
+        <th>Late</th>
+        <th>Total Hours Today</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in daily_rows %}
+        <tr>
+          <td><strong>{{ row.staff.get_full_name|default:row.staff.username }}</strong><br><small style="color:#4b5563;">@{{ row.staff.username }}</small></td>
+          <td>
+            <span class="badge {% if row.day_status == 'Present' %}badge-active{% elif row.day_status == 'Absent' %}badge-inactive{% else %}badge-center{% endif %}">
+              {{ row.day_status }}
+            </span>
+            {% if row.is_currently_in %}
+              <span class="badge badge-global">ON DUTY</span>
+            {% endif %}
+          </td>
+          <td style="font-size:0.84rem;">
+            {% for s in row.sessions %}
+              <div style="margin-bottom:3px;">
+                <strong>#{{ forloop.counter }}:</strong>
+                {{ s.in_time|time:"h:i A"|default:"--" }} &ndash; {{ s.out_time|time:"h:i A"|default:"Active" }}
+                ({{ s.duration_display }})
+                {% if s.center %}<small style="color:#4b5563;">@ {{ s.center.name }}</small>{% endif %}
+              </div>
+            {% empty %}
+              <span style="color:#6b7280;">No punch recorded</span>
+            {% endfor %}
+          </td>
+          <td>
+            {% if row.total_late > 0 %}
+              <span style="color:#dc2626; font-weight:700;">{{ row.total_late }} min</span>
+            {% else %}
+              0 min
+            {% endif %}
+          </td>
+          <td><strong>{{ row.total_display }}</strong></td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<!-- Manual Manager Punch / Leave Entry -->
+<div class="card" style="margin-bottom:26px; border-top:4px solid #d32017;">
+  <h3 style="margin-bottom:12px;">Manual Staff Punch / Leave Entry (Manager)</h3>
+  <form method="post">
+    {% csrf_token %}
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Staff</label>{{ manual_form.staff }}</div>
+      <div class="form-group"><label class="form-label">Date</label>{{ manual_form.date }}</div>
+      <div class="form-group"><label class="form-label">Center</label>{{ manual_form.center }}</div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">In Time</label>{{ manual_form.in_time }}</div>
+      <div class="form-group"><label class="form-label">Out Time</label>{{ manual_form.out_time }}</div>
+      <div class="form-group"><label class="form-label">Status</label>{{ manual_form.status }}</div>
+    </div>
+    <div class="form-group"><label class="form-label">Remarks</label>{{ manual_form.remarks }}</div>
+    <button type="submit" class="btn btn-primary">Save Staff Log</button>
+  </form>
+</div>
+
+<!-- Monthly Summary -->
+<h3 style="margin:18px 0 10px;">Monthly Faculty Hours Summary &mdash; {{ selected_month|date:"F Y" }}</h3>
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Staff Member</th>
+        <th>Days Present</th>
+        <th>Total Sessions</th>
+        <th>Total Hours Worked</th>
+        <th>Total Late Minutes</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for m in monthly_rows %}
+        <tr>
+          <td><strong>{{ m.staff.get_full_name|default:m.staff.username }}</strong></td>
+          <td>{{ m.days_present }}</td>
+          <td>{{ m.sessions }}</td>
+          <td><strong>{{ m.total_hours }}</strong></td>
+          <td>{{ m.total_late }} min</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

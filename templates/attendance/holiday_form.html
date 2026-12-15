@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Mark Student Holiday{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Student Holiday / Long Vacation</h1>
+    <p class="page-subtitle">Automatically marks a student on Holiday across all active courses from start date to end date.</p>
+  </div>
+  <a href="{% url 'attendance:roll_call' %}" class="btn btn-outline">← Back to Roll-Call</a>
+</div>
+
+<div class="card form-card" style="margin-bottom:24px;">
+  <form method="post">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="alert alert-error">{{ form.non_field_errors|striptags }}</div>{% endif %}
+    <div class="form-group"><label class="form-label">Student</label>{{ form.student }}</div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">From Date</label>{{ form.start_date }}</div>
+      <div class="form-group"><label class="form-label">To Date</label>{{ form.end_date }}</div>
+    </div>
+    <div class="form-group"><label class="form-label">Reason</label>{{ form.reason }}</div>
+    <button type="submit" class="btn btn-primary">Mark Holiday</button>
+  </form>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead><tr><th>Student</th><th>From</th><th>To</th><th>Reason</th><th>Marked By</th></tr></thead>
+    <tbody>
+      {% for h in recent_holidays %}
+        <tr>
+          <td><strong>{{ h.student.name }}</strong></td>
+          <td>{{ h.start_date|date:"d M Y" }}</td>
+          <td>{{ h.end_date|date:"d M Y" }}</td>
+          <td>{{ h.reason|default:"—" }}</td>
+          <td>{{ h.created_by.username|default:"—" }}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5">No holidays recorded yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

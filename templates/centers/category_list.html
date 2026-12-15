@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Batch Categories{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Batch Categories (Streams)</h1>
+    <p class="page-subtitle">Manage Computer, English, Commerce, and future streams.</p>
+  </div>
+  {% if request.user.is_manager %}
+    <a href="{% url 'centers:category_create' %}" class="btn btn-primary">+ New Category</a>
+  {% endif %}
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Category Name</th>
+        <th>Resource Unit Label</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for cat in categories %}
+        <tr>
+          <td><strong>{{ cat.name }}</strong></td>
+          <td>{{ cat.resource_label }}</td>
+          <td><span class="badge {% if cat.is_active %}badge-active{% else %}badge-inactive{% endif %}">{% if cat.is_active %}Active{% else %}Inactive{% endif %}</span></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="3">No categories added yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

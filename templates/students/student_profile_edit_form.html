@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Edit Student Profile: {{ object.name }}{% endblock %}
+
+{% block content %}
+<div class="card form-card">
+  <h2 style="margin-bottom:6px;">Edit Student Profile: {{ object.name }}</h2>
+  <p style="font-size:0.84rem; color:#4b5563; margin-bottom:18px;">
+    Fee fields are locked. To modify fees, submit a Fee Change Request from the student's profile.
+  </p>
+
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+      <div class="alert alert-error">{{ form.non_field_errors|striptags }}</div>
+    {% endif %}
+
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Full Name</label>{{ form.name }}<div class="field-error">{{ form.name.errors|striptags }}</div></div>
+      <div class="form-group"><label class="form-label">Student Photo</label>{{ form.photo }}</div>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Mobile Number</label>{{ form.mobile_no }}</div>
+      <div class="form-group"><label class="form-label">Alternate Mobile</label>{{ form.alt_mobile_no }}</div>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Email</label>{{ form.email }}</div>
+      <div class="form-group"><label class="form-label">Date of Birth</label>{{ form.date_of_birth }}</div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Qualification / Class</label>
+      {{ form.qualification }}
+    </div>
+
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Guardian Name</label>{{ form.guardian_name }}</div>
+      <div class="form-group"><label class="form-label">Guardian Mobile</label>{{ form.guardian_mobile }}</div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Address</label>
+      {{ form.address }}
+    </div>
+
+    {% if form.joining_date and form.status %}
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Joining Date</label>{{ form.joining_date }}</div>
+        <div class="form-group"><label class="form-label">Status</label>{{ form.status }}</div>
+      </div>
+    {% endif %}
+
+    <div class="action-bar">
+      <button type="submit" class="btn btn-primary">Save Profile</button>
+      <a href="{% url 'students:student_detail' object.pk %}" class="btn btn-outline">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,722 @@
+from decimal import Decimal
+from django.contrib import messages
+from django.db import transaction
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse_lazy
+from django.utils import timezone
+from django.views import View
+from django.views.generic import DeleteView, DetailView, ListView, UpdateView
+from accounts.mixins import ManagerOnlyDeleteMixin, OwnRecordsQuerysetMixin, RoleRequiredMixin
+from accounts.models import FeeChangeRequest, RoleChoices
+from courses.models import Course
+from enquiries.models import Enquiry
+from .forms import (
+    FeeChangeRequestCreateForm,
+    InstallmentForm,
+    InstallmentScheduleFormSet,
+    StudentAdmissionForm,
+    StudentCourseBatchForm,
+    StudentCourseFormSet,
+    StudentManagerEditForm,
+    StudentCounsellorEditForm,
+    StudentTrainerEditForm
+)
+from .models import Installment, InstallmentSchedule, Student, StudentActivity, StudentCourse,CourseExtensionRequest
+from attendance.utils import build_student_attendance_calendar
+from exams.models import StudentExam
+from django.db.models import Q
+from .forms import CourseExtensionRequestForm, StartPendingCourseForm
+
+
+class StudentListView(OwnRecordsQuerysetMixin, ListView):
+    model = Student
+    template_name = "students/student_list.html"
+    context_object_name = "students"
+    bypass_roles = [RoleChoices.MANAGER, RoleChoices.BATCH_MANAGER]
+    owner_lookup_map = {
+        RoleChoices.COUNSELLOR: "counsellor",
+        RoleChoices.TRAINER: "enrollments__trainer",
+    }
+
+    def get_queryset(self):
+        return super().get_queryset().select_related("counsellor").prefetch_related(
+            "enrollments__course", "enrollments__center", "enrollments__batch", "enrollments__trainer"
+        )
+
+
+class StudentDetailView(OwnRecordsQuerysetMixin, DetailView):
+    model = Student
+    template_name = "students/student_detail.html"
+    context_object_name = "student"
+    bypass_roles = [RoleChoices.MANAGER, RoleChoices.BATCH_MANAGER, RoleChoices.EXAM_MANAGER]
+    owner_lookup_map = {
+        RoleChoices.COUNSELLOR: "counsellor",
+        RoleChoices.TRAINER: "enrollments__trainer",
+    }
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["installment_form"] = InstallmentForm()
+        context["fee_request_form"] = FeeChangeRequestCreateForm()
+        context["enrollments"] = self.object.enrollments.select_related("course", "center", "batch", "trainer")
+        context["installments"] = self.object.installments.select_related("collected_by")
+        context["schedules"] = self.object.installment_schedules.all()
+        context["activities"] = self.object.activities.select_related("actor")
+        context["pending_fee_requests"] = FeeChangeRequest.objects.filter(
+            target_type=FeeChangeRequest.TargetType.COURSE_FEE,
+            target_record_id=self.object.pk,
+            status=FeeChangeRequest.Status.PENDING,
+        )
+        context["student_exams"] = (
+            StudentExam.objects.filter(student_course__student=self.object)
+            .select_related("student_course__course", "student_course__trainer", "exam_type", "certificate")
+            .order_by("-registered_date", "-created_at")
+        )
+        context["enrollments"] = self.object.enrollments.select_related(
+            "course", "center", "batch", "trainer"
+        ).prefetch_related("extension_requests")
+        try:
+            year = int(self.request.GET.get("year")) if self.request.GET.get("year") else None
+            month = int(self.request.GET.get("month")) if self.request.GET.get("month") else None
+            enr_id = int(self.request.GET.get("course")) if self.request.GET.get("course") else None
+        except ValueError:
+            year = month = enr_id = None
+        context.update(build_student_attendance_calendar(self.object, year, month, enr_id))
+        return context
+
+
+class StudentAdmissionView(RoleRequiredMixin, View):
+    """Handles both Direct Admission and 1-Click Enquiry-to-Student Conversion."""
+    template_name = "students/student_admission_form.html"
+    allowed_roles = [RoleChoices.MANAGER, RoleChoices.COUNSELLOR]
+
+    def _get_course_fee_map(self):
+        return {str(c.pk): float(c.course_fee) for c in Course.objects.filter(is_active=True)}
+
+    def get(self, request, enquiry_pk=None):
+        initial = {}
+        enquiry = None
+        if enquiry_pk:
+            enquiry = get_object_or_404(Enquiry, pk=enquiry_pk)
+            if hasattr(enquiry, "converted_student"):
+                messages.info(request, "This enquiry is already converted to a student.")
+                return redirect("students:student_detail", pk=enquiry.converted_student.pk)
+            initial = {
+                "name": enquiry.name,
+                "mobile_no": enquiry.mobile_no,
+                "alt_mobile_no": enquiry.alt_mobile_no,
+                "email": enquiry.email,
+                "counsellor": enquiry.assigned_counsellor or request.user,
+            }
+
+        form = StudentAdmissionForm(initial=initial, user=request.user)
+        course_formset = StudentCourseFormSet(prefix="courses")
+        schedule_formset = InstallmentScheduleFormSet(prefix="schedules")
+
+        return render(
+            request,
+            self.template_name,
+            {
+                "form": form,
+                "course_formset": course_formset,
+                "schedule_formset": schedule_formset,
+                "enquiry": enquiry,
+                "course_fee_map": self._get_course_fee_map(),
+            },
+        )
+
+    @transaction.atomic
+    def post(self, request, enquiry_pk=None):
+        enquiry = get_object_or_404(Enquiry, pk=enquiry_pk) if enquiry_pk else None
+        form = StudentAdmissionForm(request.POST, request.FILES, user=request.user)
+        course_formset = StudentCourseFormSet(request.POST, prefix="courses")
+        schedule_formset = InstallmentScheduleFormSet(request.POST, prefix="schedules")
+
+        if form.is_valid() and course_formset.is_valid() and schedule_formset.is_valid():
+            student = form.save(commit=False)
+            if enquiry:
+                student.enquiry = enquiry
+            if request.user.is_counsellor and not request.user.is_manager:
+                student.counsellor = request.user
+
+            # Compute official_fee strictly from selected courses on the server
+            valid_courses = [
+                f.cleaned_data["course"]
+                for f in course_formset.forms
+                if f.cleaned_data and not f.cleaned_data.get("DELETE") and f.cleaned_data.get("course")
+            ]
+            if not valid_courses:
+                form.add_error(None, "Please enroll the student in at least one course.")
+            else:
+                student.official_fee = sum((c.course_fee for c in valid_courses), Decimal("0.00"))
+                student.is_fee_locked = True
+                student.save()
+
+                # Save course enrollments
+                course_formset.instance = student
+                course_formset.save()
+
+                # Save future installment schedules
+                schedule_formset.instance = student
+                schedules = schedule_formset.save(commit=False)
+                for idx, sched in enumerate(schedules, start=1):
+                    sched.schedule_no = idx
+                    sched.save()
+
+                # Record optional initial payment
+                init_amt = form.cleaned_data.get("initial_payment_amount") or Decimal("0.00")
+                if init_amt > 0:
+                    inst = Installment.objects.create(
+                        student=student,
+                        amount=init_amt,
+                        payment_date=student.joining_date,
+                        payment_mode=form.cleaned_data.get("initial_payment_mode") or Installment.PaymentMode.CASH,
+                        remarks="Initial Admission Payment",
+                        collected_by=request.user,
+                    )
+                    StudentActivity.objects.create(
+                        student=student,
+                        actor=request.user,
+                        event_type=StudentActivity.EventType.FEE_PAID,
+                        title=f"Initial Fee Paid: ₹{init_amt}",
+                        detail=f"Receipt {inst.receipt_no} via {inst.get_payment_mode_display()}",
+                    )
+
+                # Mark Enquiry as CONVERTED if applicable
+                if enquiry:
+                    enquiry.status = Enquiry.Status.CONVERTED
+                    enquiry.save(update_fields=["status", "updated_at"])
+
+                StudentActivity.objects.create(
+                    student=student,
+                    actor=request.user,
+                    event_type=StudentActivity.EventType.ADMISSION,
+                    title="Student Admitted",
+                    detail=f"Courses: {', '.join(c.code for c in valid_courses)} | Final Fee: ₹{student.final_fee}",
+                )
+
+                messages.success(request, f"Student {student.name} ({student.short_id}) registered successfully.")
+                return redirect("students:student_detail", pk=student.pk)
+
+        return render(
+            request,
+            self.template_name,
+            {
+                "form": form,
+                "course_formset": course_formset,
+                "schedule_formset": schedule_formset,
+                "enquiry": enquiry,
+                "course_fee_map": self._get_course_fee_map(),
+            },
+        )
+
+
+class AddInstallmentView(RoleRequiredMixin, View):
+    """Records a fee installment and logs StudentActivity."""
+    allowed_roles = [RoleChoices.MANAGER, RoleChoices.COUNSELLOR]
+
+    def post(self, request, pk):
+        student = get_object_or_404(Student, pk=pk)
+        if not request.user.is_manager and student.counsellor != request.user:
+            messages.error(request, "You can only record payments for your own students.")
+            return redirect("students:student_list")
+
+        form = InstallmentForm(request.POST)
+        if form.is_valid():
+            inst = form.save(commit=False)
+            inst.student = student
+            inst.collected_by = request.user
+            inst.save()
+
+            StudentActivity.objects.create(
+                student=student,
+                actor=request.user,
+                event_type=StudentActivity.EventType.FEE_PAID,
+                title=f"Installment #{inst.installment_no} Paid: ₹{inst.amount}",
+                detail=f"Receipt: {inst.receipt_no} | Mode: {inst.get_payment_mode_display()}",
+            )
+            messages.success(request, f"Payment of ₹{inst.amount} recorded (Receipt {inst.receipt_no}).")
+        else:
+            messages.error(request, "Invalid installment details.")
+        return redirect("students:student_detail", pk=student.pk)
+
+
+class InstallmentReceiptView(RoleRequiredMixin, DetailView):
+    model = Installment
+    template_name = "students/receipt.html"
+    context_object_name = "installment"
+    allowed_roles = [RoleChoices.MANAGER, RoleChoices.COUNSELLOR]
+
+
+class StudentCourseUpdateView(RoleRequiredMixin, UpdateView):
+    """Allows Batch Manager & Manager to change a student's Center, Batch, or Trainer with audit logging."""
+    model = StudentCourse
+    form_class = StudentCourseBatchForm
+    template_name = "students/student_course_form.html"
+    allowed_roles = [RoleChoices.MANAGER, RoleChoices.BATCH_MANAGER, RoleChoices.COURSE_MANAGER]
+
+    def form_valid(self, form):
+        old_obj = StudentCourse.objects.select_related("center", "batch", "trainer").get(pk=self.object.pk)
+        response = super().form_valid(form)
+        new_obj = self.object
+
+        changes = []
+        old_b = old_obj.batch.name if old_obj.batch else "None"
+        new_b = new_obj.batch.name if new_obj.batch else "None"
+        if old_b != new_b:
+            changes.append(f"Batch: {old_b} -> {new_b}")
+
+        old_c = old_obj.center.name if old_obj.center else "None"
+        new_c = new_obj.center.name if new_obj.center else "None"
+        if old_c != new_c:
+            changes.append(f"Center: {old_c} -> {new_c}")
+
+        old_t = old_obj.trainer.username if old_obj.trainer else "None"
+        new_t = new_obj.trainer.username if new_obj.trainer else "None"
+        if old_t != new_t:
+            changes.append(f"Trainer: {old_t} -> {new_t}")
+
+        if old_obj.status != new_obj.status:
+            changes.append(f"Status: {old_obj.get_status_display()} -> {new_obj.get_status_display()}")
+
+        if changes:
+            event = (
+                StudentActivity.EventType.BATCH_CHANGED
+                if old_obj.batch != new_obj.batch
+                else StudentActivity.EventType.TRAINER_CHANGED
+            )
+            StudentActivity.objects.create(
+                student=new_obj.student,
+                actor=self.request.user,
+                event_type=event,
+                title=f"Updated {new_obj.course.code} Schedule",
+                detail=" | ".join(changes),
+            )
+            messages.success(self.request, "Batch/Trainer updated and logged in Student Activity.")
+        return response
+
+    def get_success_url(self):
+        return reverse_lazy("students:student_detail", kwargs={"pk": self.object.student.pk})
+
+class SubmitFeeChangeRequestView(RoleRequiredMixin, View):
+    """Counsellor submits a request to Manager to change a locked student fee."""
+    allowed_roles = [RoleChoices.MANAGER, RoleChoices.COUNSELLOR]
+
+    def post(self, request, pk):
+        student = get_object_or_404(Student, pk=pk)
+        form = FeeChangeRequestCreateForm(request.POST)
+        if form.is_valid():
+            req = form.save(commit=False)
+            req.requested_by = request.user
+            req.target_type = FeeChangeRequest.TargetType.COURSE_FEE
+            req.target_record_id = student.pk
+            req.current_amount = student.final_fee
+            req.save()
+            messages.success(request, "Fee change request sent to Manager for approval.")
+        else:
+            messages.error(request, "Please provide a valid requested amount and reason.")
+        return redirect("students:student_detail", pk=student.pk)
+
+
+class FeeChangeRequestListView(RoleRequiredMixin, ListView):
+    model = FeeChangeRequest
+    template_name = "students/fee_change_list.html"
+    context_object_name = "requests"
+    allowed_roles = [RoleChoices.MANAGER]
+
+    def get_queryset(self):
+        return FeeChangeRequest.objects.select_related("requested_by", "reviewed_by")
+
+
+class FeeChangeRequestReviewView(RoleRequiredMixin, View):
+    """Manager approves or rejects a FeeChangeRequest and updates Student.final_fee."""
+    allowed_roles = [RoleChoices.MANAGER]
+
+    @transaction.atomic
+    def post(self, request, pk):
+        fee_req = get_object_or_404(FeeChangeRequest, pk=pk, status=FeeChangeRequest.Status.PENDING)
+        action = request.POST.get("action")
+        remarks = request.POST.get("manager_remarks", "").strip()
+
+        if action == "approve":
+            student = get_object_or_404(Student, pk=fee_req.target_record_id)
+            old_fee = student.final_fee
+            new_fee = fee_req.requested_amount
+
+            # Adjust discounts/official fee so Student.save() yields exact approved final_fee
+            student.discount_percent = Decimal("0.00")
+            if new_fee <= student.official_fee:
+                student.discount_cash = student.official_fee - new_fee
+            else:
+                student.official_fee = new_fee
+                student.discount_cash = Decimal("0.00")
+            student.save()
+
+            fee_req.status = FeeChangeRequest.Status.APPROVED
+            fee_req.reviewed_by = request.user
+            fee_req.manager_remarks = remarks
+            fee_req.reviewed_at = timezone.now()
+            fee_req.save()
+
+            StudentActivity.objects.create(
+                student=student,
+                actor=request.user,
+                event_type=StudentActivity.EventType.FEE_CHANGED,
+                title=f"Fee Approved: ₹{old_fee} -> ₹{new_fee}",
+                detail=f"Requested by {fee_req.requested_by.username}. Reason: {fee_req.reason}",
+            )
+            messages.success(request, f"Approved fee change for {student.name}.")
+
+        elif action == "reject":
+            fee_req.status = FeeChangeRequest.Status.REJECTED
+            fee_req.reviewed_by = request.user
+            fee_req.manager_remarks = remarks
+            fee_req.reviewed_at = timezone.now()
+            fee_req.save()
+            messages.info(request, "Fee change request rejected.")
+
+        return redirect("students:fee_change_list")
+
+
+class StudentDeleteView(ManagerOnlyDeleteMixin, DeleteView):
+    model = Student
+    template_name = "students/confirm_delete.html"
+    success_url = reverse_lazy("students:student_list")
+
+class StudentManagerUpdateView(RoleRequiredMixin, View):
+    """Manager-only full edit for Student profile, courses, fees, discounts, and installment schedules."""
+    template_name = "students/student_edit_form.html"
+    allowed_roles = [RoleChoices.MANAGER]
+
+    def _get_course_fee_map(self):
+        return {str(c.pk): float(c.course_fee) for c in Course.objects.filter(is_active=True)}
+
+    def get(self, request, pk):
+        student = get_object_or_404(Student, pk=pk)
+        form = StudentManagerEditForm(instance=student)
+        course_formset = StudentCourseFormSet(instance=student, prefix="courses")
+        schedule_formset = InstallmentScheduleFormSet(instance=student, prefix="schedules")
+
+        return render(
+            request,
+            self.template_name,
+            {
+                "student": student,
+                "form": form,
+                "course_formset": course_formset,
+                "schedule_formset": schedule_formset,
+                "course_fee_map": self._get_course_fee_map(),
+            },
+        )
+
+    @transaction.atomic
+    def post(self, request, pk):
+        student = get_object_or_404(Student, pk=pk)
+        old_final_fee = student.final_fee
+        old_disc_pct = student.discount_percent
+        old_disc_cash = student.discount_cash
+
+        form = StudentManagerEditForm(request.POST, request.FILES, instance=student)
+        course_formset = StudentCourseFormSet(request.POST, instance=student, prefix="courses")
+        schedule_formset = InstallmentScheduleFormSet(request.POST, instance=student, prefix="schedules")
+
+        if form.is_valid() and course_formset.is_valid() and schedule_formset.is_valid():
+            updated_student = form.save()
+            course_formset.save()
+
+            # Save schedules and re-number them cleanly
+            schedules = schedule_formset.save(commit=False)
+            for obj in schedule_formset.deleted_objects:
+                obj.delete()
+            for idx, sched in enumerate(schedules, start=1):
+                sched.student = updated_student
+                sched.schedule_no = idx
+                sched.save()
+
+            # Log fee/discount edits automatically in StudentActivity
+            if (
+                old_final_fee != updated_student.final_fee
+                or old_disc_pct != updated_student.discount_percent
+                or old_disc_cash != updated_student.discount_cash
+            ):
+                StudentActivity.objects.create(
+                    student=updated_student,
+                    actor=request.user,
+                    event_type=StudentActivity.EventType.FEE_CHANGED,
+                    title=f"Manager Edited Fee: ₹{old_final_fee} -> ₹{updated_student.final_fee}",
+                    detail=(
+                        f"Official: ₹{updated_student.official_fee} | "
+                        f"Discount: {updated_student.discount_percent}% + ₹{updated_student.discount_cash}"
+                    ),
+                )
+
+            messages.success(request, f"Updated admission details for {updated_student.name}.")
+            return redirect("students:student_detail", pk=updated_student.pk)
+
+        return render(
+            request,
+            self.template_name,
+            {
+                "student": student,
+                "form": form,
+                "course_formset": course_formset,
+                "schedule_formset": schedule_formset,
+                "course_fee_map": self._get_course_fee_map(),
+            },
+        )
+
+class StudentProfileUpdateView(OwnRecordsQuerysetMixin, UpdateView):
+    """
+    Allows Counsellors to edit student records (excluding fees) and
+    Trainers to edit basic profile info (excluding fees) for their own students.
+    """
+    model = Student
+    template_name = "students/student_profile_edit_form.html"
+    owner_lookup_map = {
+        RoleChoices.COUNSELLOR: "counsellor",
+        RoleChoices.TRAINER: "enrollments__trainer",
+    }
+
+    def dispatch(self, request, *args, **kwargs):
+        # Managers have full access via StudentManagerUpdateView
+        if request.user.is_authenticated and request.user.is_manager:
+            return redirect("students:student_update", pk=kwargs["pk"])
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_form_class(self):
+        if self.request.user.is_counsellor:
+            return StudentCounsellorEditForm
+        return StudentTrainerEditForm
+
+    def form_valid(self, form):
+        changed_fields = form.changed_data
+        response = super().form_valid(form)
+        if changed_fields:
+            StudentActivity.objects.create(
+                student=self.object,
+                actor=self.request.user,
+                event_type=StudentActivity.EventType.STATUS_CHANGED,
+                title="Student Profile Updated",
+                detail=f"Updated fields: {', '.join(changed_fields)}",
+            )
+            messages.success(self.request, f"Updated profile for {self.object.name}.")
+        return response
+
+    def get_success_url(self):
+        return reverse_lazy("students:student_detail", kwargs={"pk": self.object.pk})
+
+
+class CourseProgressTrackerView(RoleRequiredMixin, ListView):
+    """
+    Tracks every student's individual courses: Pending, Ongoing, On Hold (Holiday), Overdue, or Completed.
+    """
+    model = StudentCourse
+    template_name = "students/course_tracker.html"
+    context_object_name = "enrollments"
+    allowed_roles = [
+        RoleChoices.MANAGER,
+        RoleChoices.COURSE_MANAGER,
+        RoleChoices.BATCH_MANAGER,
+        RoleChoices.TRAINER,
+        RoleChoices.COUNSELLOR,
+    ]
+
+    def get_queryset(self):
+        qs = StudentCourse.objects.select_related("student", "course", "center", "batch", "trainer")
+        user = self.request.user
+        if not (user.is_manager or user.is_course_manager or user.is_batch_manager):
+            f = Q()
+            if user.is_counsellor:
+                f |= Q(student__counsellor=user)
+            if user.is_trainer:
+                f |= Q(trainer=user)
+            qs = qs.filter(f).distinct()
+
+        status = self.request.GET.get("status") or ""
+        course_id = self.request.GET.get("course") or ""
+        q = (self.request.GET.get("q") or "").strip()
+
+        if status == "OVERDUE":
+            qs = qs.filter(
+                status=StudentCourse.Status.ACTIVE,
+                expected_end_date__lt=timezone.localdate(),
+                completion_date__isnull=True,
+            )
+        elif status:
+            qs = qs.filter(status=status)
+
+        if course_id:
+            qs = qs.filter(course_id=course_id)
+        if q:
+            qs = qs.filter(Q(student__name__icontains=q) | Q(student__mobile_no__icontains=q))
+
+        return qs.order_by("status", "expected_end_date", "student__name")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["courses"] = Course.objects.filter(is_active=True)
+        context["selected_status"] = self.request.GET.get("status", "")
+        context["selected_course"] = self.request.GET.get("course", "")
+        context["q"] = self.request.GET.get("q", "")
+        context["pending_ext_count"] = CourseExtensionRequest.objects.filter(
+            status=CourseExtensionRequest.Status.PENDING
+        ).count()
+        return context
+
+
+class StartPendingCourseView(RoleRequiredMixin, UpdateView):
+    """Starts a Pending secondary course by assigning Center, Batch, Trainer, and Start Date."""
+    model = StudentCourse
+    form_class = StartPendingCourseForm
+    template_name = "students/start_course_form.html"
+    allowed_roles = [RoleChoices.MANAGER, RoleChoices.BATCH_MANAGER]
+
+    def get_initial(self):
+        return {"start_date": timezone.localdate()}
+
+    def get_success_url(self):
+        return self.request.GET.get("next") or reverse_lazy("students:course_tracker")
+
+    def form_valid(self, form):
+        sc = form.save(commit=False)
+        sc.status = StudentCourse.Status.ACTIVE
+        sc.save()
+
+        StudentActivity.objects.create(
+            student=sc.student,
+            actor=self.request.user,
+            event_type=StudentActivity.EventType.BATCH_CHANGED,
+            title=f"Started Course: {sc.course.code}",
+            detail=(
+                f"Center: {sc.center.name} | Batch: {sc.batch.name} | "
+                f"Expected End: {sc.expected_end_date.strftime('%d %b %Y')} ({sc.total_working_days} working days)"
+            ),
+        )
+        messages.success(self.request, f"Started {sc.course.name} for {sc.student.name}.")
+        return redirect("students:course_tracker")
+
+
+class ResumeCourseView(RoleRequiredMixin, View):
+    """Resumes an ON_HOLD course (after holiday/pause) back to Ongoing (ACTIVE)."""
+    allowed_roles = [RoleChoices.MANAGER, RoleChoices.BATCH_MANAGER, RoleChoices.TRAINER, RoleChoices.COURSE_MANAGER]
+
+    def post(self, request, pk):
+        sc = get_object_or_404(StudentCourse, pk=pk, status=StudentCourse.Status.ON_HOLD)
+        sc.status = StudentCourse.Status.ACTIVE
+        sc.save()
+
+        StudentActivity.objects.create(
+            student=sc.student,
+            actor=request.user,
+            event_type=StudentActivity.EventType.STATUS_CHANGED,
+            title=f"Resumed Course: {sc.course.code}",
+            detail=f"Returned from On-Hold. Expected End: {sc.expected_end_date.strftime('%d %b %Y') if sc.expected_end_date else 'TBD'}",
+        )
+        messages.success(request, f"{sc.course.name} for {sc.student.name} is now Ongoing.")
+        return redirect(request.POST.get("next") or "students:course_tracker")
+
+
+class SubmitCourseExtensionView(RoleRequiredMixin, View):
+    """
+    - Course Manager & Manager: extension is applied immediately.
+    - Trainer, Batch Manager, Counsellor: creates a pending CourseExtensionRequest.
+    """
+    template_name = "students/extension_request_form.html"
+    allowed_roles = [
+        RoleChoices.MANAGER,
+        RoleChoices.COURSE_MANAGER,
+        RoleChoices.BATCH_MANAGER,
+        RoleChoices.TRAINER,
+        RoleChoices.COUNSELLOR,
+    ]
+
+    def get(self, request, pk):
+        sc = get_object_or_404(StudentCourse, pk=pk)
+        return render(request, self.template_name, {"sc": sc, "form": CourseExtensionRequestForm()})
+
+    @transaction.atomic
+    def post(self, request, pk):
+        sc = get_object_or_404(StudentCourse, pk=pk)
+        form = CourseExtensionRequestForm(request.POST)
+        if form.is_valid():
+            ext = form.save(commit=False)
+            ext.student_course = sc
+            ext.requested_by = request.user
+
+            if request.user.is_manager or request.user.is_course_manager:
+                ext.status = CourseExtensionRequest.Status.APPROVED
+                ext.reviewed_by = request.user
+                ext.reviewed_at = timezone.now()
+                ext.save()
+
+                sc.approved_extended_days += ext.extra_days
+                sc.save()
+
+                StudentActivity.objects.create(
+                    student=sc.student,
+                    actor=request.user,
+                    event_type=StudentActivity.EventType.STATUS_CHANGED,
+                    title=f"Extended {sc.course.code} by +{ext.extra_days} working days",
+                    detail=f"New Expected End: {sc.expected_end_date.strftime('%d %b %Y')}. Reason: {ext.reason}",
+                )
+                messages.success(request, f"Extended {sc.course.code} by {ext.extra_days} working days.")
+            else:
+                ext.save()
+                messages.success(request, "Extension request sent to Course Manager & Manager for approval.")
+
+            return redirect(request.GET.get("next") or "students:course_tracker")
+
+        return render(request, self.template_name, {"sc": sc, "form": form})
+
+
+class CourseExtensionListView(RoleRequiredMixin, ListView):
+    model = CourseExtensionRequest
+    template_name = "students/extension_request_list.html"
+    context_object_name = "requests"
+    allowed_roles = [RoleChoices.MANAGER, RoleChoices.COURSE_MANAGER]
+
+    def get_queryset(self):
+        return CourseExtensionRequest.objects.select_related(
+            "student_course__student", "student_course__course", "requested_by", "reviewed_by"
+        )
+
+
+class CourseExtensionReviewView(RoleRequiredMixin, View):
+    """Course Manager & Manager approve or reject manual course duration extensions."""
+    allowed_roles = [RoleChoices.MANAGER, RoleChoices.COURSE_MANAGER]
+
+    @transaction.atomic
+    def post(self, request, pk):
+        ext = get_object_or_404(CourseExtensionRequest, pk=pk, status=CourseExtensionRequest.Status.PENDING)
+        action = request.POST.get("action")
+        remarks = request.POST.get("manager_remarks", "").strip()
+
+        if action == "approve":
+            sc = ext.student_course
+            sc.approved_extended_days += ext.extra_days
+            sc.save()
+
+            ext.status = CourseExtensionRequest.Status.APPROVED
+            ext.reviewed_by = request.user
+            ext.manager_remarks = remarks
+            ext.reviewed_at = timezone.now()
+            ext.save()
+
+            StudentActivity.objects.create(
+                student=sc.student,
+                actor=request.user,
+                event_type=StudentActivity.EventType.STATUS_CHANGED,
+                title=f"Course Extension Approved: {sc.course.code} (+{ext.extra_days} working days)",
+                detail=f"New Expected End: {sc.expected_end_date.strftime('%d %b %Y')}. Reason: {ext.reason}",
+            )
+            messages.success(request, f"Approved +{ext.extra_days} working days for {sc.student.name}.")
+
+        elif action == "reject":
+            ext.status = CourseExtensionRequest.Status.REJECTED
+            ext.reviewed_by = request.user
+            ext.manager_remarks = remarks
+            ext.reviewed_at = timezone.now()
+            ext.save()
+            messages.info(request, "Extension request rejected.")
+
+        return redirect("students:extension_list")

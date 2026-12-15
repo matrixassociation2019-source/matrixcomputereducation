@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}{{ center.name }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">{{ center.name }}</h1>
+    <p class="page-subtitle">{{ center.address|default:"No address added" }} • {{ center.open_time|time:"h:i A" }} – {{ center.close_time|time:"h:i A" }}</p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'centers:center_list' %}" class="btn btn-outline">← All Centers</a>
+    {% if request.user.is_manager %}
+      <a href="{% url 'centers:center_update' center.pk %}" class="btn btn-primary">Edit Center</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card-grid" style="margin-bottom:22px;">
+  <div class="card">
+    <h3 style="margin-bottom:12px;">Stream Capacities</h3>
+    <div class="capacity-list">
+      {% for cap in center.capacities.all %}
+        <div class="capacity-item">
+          <div>
+            <strong>{{ cap.category.name }}</strong><br>
+            <small>Working: {{ cap.working_units }} | Total: {{ cap.total_units }} | Repair: {{ cap.repair_units }} {{ cap.category.resource_label }}</small>
+          </div>
+          {% if request.user.is_manager or request.user.is_batch_manager %}
+            <a href="{% url 'centers:capacity_update' cap.pk %}" class="btn btn-outline btn-sm">Edit</a>
+          {% endif %}
+        </div>
+      {% empty %}
+        <p style="font-size:0.86rem; color:#4b5563;">No capacities added yet.</p>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-bottom:12px;">Counsellors On Duty</h3>
+    {% for c in center.present_counsellors.all %}
+      <div class="capacity-item" style="margin-bottom:6px;">
+        <span><strong>{{ c.get_full_name|default:c.username }}</strong> (@{{ c.username }})</span>
+        <span>{{ c.email }}</span>
+      </div>
+    {% empty %}
+      <p style="font-size:0.86rem; color:#4b5563;">No counsellors currently seated at this center.</p>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Center-Specific Batch</th>
+        <th>Category</th>
+        <th>Timing</th>
+        <th>Duration</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for batch in center.batches.all %}
+        <tr>
+          <td><strong>{{ batch.name }}</strong></td>
+          <td>{{ batch.category.name|default:"All" }}</td>
+          <td>{{ batch.start_time|time:"h:i A" }} – {{ batch.end_time|time:"h:i A" }}</td>
+          <td>{{ batch.duration_display }}</td>
+          <td><span class="badge {% if batch.is_active %}badge-active{% else %}badge-inactive{% endif %}">{% if batch.is_active %}Active{% else %}Inactive{% endif %}</span></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5">No center-specific batches yet. Global batches still apply here.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

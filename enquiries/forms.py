@@ -1,0 +1,209 @@
+from django import forms
+from accounts.models import RoleChoices, User
+from .models import Enquiry, FollowUpLog, Institution, OnlinePlatform
+
+
+class InstitutionForm(forms.ModelForm):
+    class Meta:
+        model = Institution
+        fields = [
+            "name",
+            "institution_type",
+            "area",
+            "address",
+            "contact_person",
+            "contact_no",
+            "last_seminar_date",
+            "is_active",
+        ]
+        widgets = {
+            "name": forms.TextInput(attrs={"class": "form-control", "placeholder": "e.g., D.G. Ruparel College"}),
+            "institution_type": forms.Select(attrs={"class": "form-control"}),
+            "area": forms.TextInput(attrs={"class": "form-control", "placeholder": "e.g., Dahisar East"}),
+            "address": forms.Textarea(attrs={"class": "form-control", "rows": 2}),
+            "contact_person": forms.TextInput(attrs={"class": "form-control"}),
+            "contact_no": forms.TextInput(attrs={"class": "form-control"}),
+            "last_seminar_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+        }
+
+
+class EnquiryForm(forms.ModelForm):
+    class Meta:
+        model = Enquiry
+        fields = [
+            "name",
+            "mobile_no",
+            "alt_mobile_no",
+            "email",
+            "interested_courses",
+            "preferred_center",
+            "preferred_batch",
+            "source",
+            "online_platform",
+            "institution",
+            "referred_by_trainer",
+            "referred_by_student_name",
+            "referred_by_student_id",
+            "status",
+            "admission_probability",
+            "assigned_counsellor",
+            "assigned_telecaller",
+            "next_followup_at",
+            "notes",
+        ]
+        widgets = {
+            "name": forms.TextInput(attrs={"class": "form-control"}),
+            "mobile_no": forms.TextInput(attrs={"class": "form-control", "placeholder": "10-digit mobile number"}),
+            "alt_mobile_no": forms.TextInput(attrs={"class": "form-control"}),
+            "email": forms.EmailInput(attrs={"class": "form-control"}),
+            "interested_courses": forms.SelectMultiple(attrs={"class": "form-control"}),
+            "preferred_center": forms.Select(attrs={"class": "form-control"}),
+            "preferred_batch": forms.Select(attrs={"class": "form-control"}),
+            "source": forms.Select(attrs={"class": "form-control"}),
+            "online_platform": forms.Select(attrs={"class": "form-control"}),
+            "institution": forms.Select(attrs={"class": "form-control"}),
+            "referred_by_trainer": forms.Select(attrs={"class": "form-control"}),
+            "referred_by_student_name": forms.TextInput(attrs={"class": "form-control", "placeholder": "Referring student's full name"}),
+            "referred_by_student_id": forms.TextInput(attrs={"class": "form-control", "placeholder": "Optional Student ID"}),
+            "status": forms.Select(attrs={"class": "form-control"}),
+            "admission_probability": forms.Select(attrs={"class": "form-control"}),
+            "assigned_counsellor": forms.Select(attrs={"class": "form-control"}),
+            "assigned_telecaller": forms.Select(attrs={"class": "form-control"}),
+            "next_followup_at": forms.DateTimeInput(attrs={"class": "form-control", "type": "datetime-local"}),
+            "notes": forms.Textarea(attrs={"class": "form-control", "rows": 2}),
+        }
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["assigned_counsellor"].queryset = User.objects.filter(
+            groups__name=RoleChoices.COUNSELLOR, is_active=True
+        ).distinct()
+        self.fields["assigned_telecaller"].queryset = User.objects.filter(
+            groups__name=RoleChoices.TELECALLER, is_active=True
+        ).distinct()
+        self.fields["referred_by_trainer"].queryset = User.objects.filter(
+            groups__name=RoleChoices.TRAINER, is_active=True
+        ).distinct()
+        self.fields["online_platform"].queryset = OnlinePlatform.objects.filter(is_active=True)
+        self.fields["institution"].queryset = Institution.objects.filter(is_active=True)
+
+        if user and not user.is_manager:
+            if self.instance.pk:
+                self.fields["assigned_counsellor"].disabled = True
+                self.fields["assigned_telecaller"].disabled = True
+            elif user.is_counsellor:
+                self.fields["assigned_counsellor"].initial = user
+                self.fields["assigned_counsellor"].disabled = True
+
+    def clean(self):
+        cleaned_data = super().clean()
+        source = cleaned_data.get("source")
+
+        # Require matching sub-field and clear unrelated fields
+        if source == Enquiry.Source.INTERNET:
+            if not cleaned_data.get("online_platform"):
+                self.add_error("online_platform", "Select the online platform (e.g., Instagram, Facebook, Google).")
+            cleaned_data["institution"] = None
+            cleaned_data["referred_by_trainer"] = None
+            cleaned_data["referred_by_student_name"] = ""
+            cleaned_data["referred_by_student_id"] = ""
+
+        elif source == Enquiry.Source.SEMINAR:
+            if not cleaned_data.get("institution"):
+                self.add_error("institution", "Select the School or College where the seminar was held.")
+            cleaned_data["online_platform"] = None
+            cleaned_data["referred_by_trainer"] = None
+            cleaned_data["referred_by_student_name"] = ""
+            cleaned_data["referred_by_student_id"] = ""
+
+        elif source == Enquiry.Source.TRAINER_REFERRAL:
+            if not cleaned_data.get("referred_by_trainer"):
+                self.add_error("referred_by_trainer", "Select which Trainer referred this student.")
+            cleaned_data["online_platform"] = None
+            cleaned_data["institution"] = None
+            cleaned_data["referred_by_student_name"] = ""
+            cleaned_data["referred_by_student_id"] = ""
+
+        elif source == Enquiry.Source.STUDENT_REFERRAL:
+            if not cleaned_data.get("referred_by_student_name"):
+                self.add_error("referred_by_student_name", "Enter the referring student's name.")
+            cleaned_data["online_platform"] = None
+            cleaned_data["institution"] = None
+            cleaned_data["referred_by_trainer"] = None
+
+        else:
+            cleaned_data["online_platform"] = None
+            cleaned_data["institution"] = None
+            cleaned_data["referred_by_trainer"] = None
+            cleaned_data["referred_by_student_name"] = ""
+            cleaned_data["referred_by_student_id"] = ""
+
+        return cleaned_data
+
+
+class BulkLeadUploadForm(forms.Form):
+    csv_file = forms.FileField(
+        widget=forms.ClearableFileInput(attrs={"class": "form-control", "accept": ".csv"}),
+        help_text="CSV columns: name, mobile_no, alt_mobile_no, notes",
+    )
+    source = forms.ChoiceField(
+        choices=Enquiry.Source.choices,
+        initial=Enquiry.Source.SEMINAR,
+        widget=forms.Select(attrs={"class": "form-control"}),
+    )
+    institution = forms.ModelChoiceField(
+        queryset=Institution.objects.filter(is_active=True),
+        required=False,
+        widget=forms.Select(attrs={"class": "form-control"}),
+    )
+    online_platform = forms.ModelChoiceField(
+        queryset=OnlinePlatform.objects.filter(is_active=True),
+        required=False,
+        widget=forms.Select(attrs={"class": "form-control"}),
+    )
+    assigned_telecaller = forms.ModelChoiceField(
+        queryset=User.objects.none(),
+        widget=forms.Select(attrs={"class": "form-control"}),
+        required=True,
+    )
+    assigned_counsellor = forms.ModelChoiceField(
+        queryset=User.objects.none(),
+        widget=forms.Select(attrs={"class": "form-control"}),
+        required=False,
+    )
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["assigned_telecaller"].queryset = User.objects.filter(
+            groups__name=RoleChoices.TELECALLER, is_active=True
+        ).distinct()
+        self.fields["assigned_counsellor"].queryset = User.objects.filter(
+            groups__name=RoleChoices.COUNSELLOR, is_active=True
+        ).distinct()
+
+        if user and not user.is_manager and user.is_counsellor:
+            self.fields["assigned_counsellor"].initial = user
+            self.fields["assigned_counsellor"].disabled = True
+
+
+class FollowUpLogForm(forms.ModelForm):
+    class Meta:
+        model = FollowUpLog
+        fields = ["call_outcome", "next_followup_at", "remarks"]
+        widgets = {
+            "call_outcome": forms.Select(attrs={"class": "form-control"}),
+            "next_followup_at": forms.DateTimeInput(attrs={"class": "form-control", "type": "datetime-local"}),
+            "remarks": forms.Textarea(attrs={"class": "form-control", "rows": 2, "placeholder": "Call summary..."}),
+        }
+
+class ManagerReassignForm(forms.Form):
+    assigned_counsellor = forms.ModelChoiceField(
+        queryset=User.objects.filter(groups__name=RoleChoices.COUNSELLOR, is_active=True).distinct(),
+        required=False,
+        widget=forms.Select(attrs={"class": "form-control"}),
+    )
+    assigned_telecaller = forms.ModelChoiceField(
+        queryset=User.objects.filter(groups__name=RoleChoices.TELECALLER, is_active=True).distinct(),
+        required=False,
+        widget=forms.Select(attrs={"class": "form-control"}),
+    )

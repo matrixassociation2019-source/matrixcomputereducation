@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}Exams &amp; Marks{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Exams, Marks &amp; Exam Fee Ledger</h1>
+    <p class="page-subtitle">Theory (30) by Trainers &bull; Practical (70), Review, ₹250 Exam Fee &amp; Certificates by Exam Manager.</p>
+  </div>
+  <div class="action-bar">
+    {% if request.user.is_manager or request.user.is_exam_manager %}
+      <a href="{% url 'exams:certificate_list' %}" class="btn btn-outline">Certificates</a>
+      <a href="{% url 'exams:exam_types' %}" class="btn btn-outline">Exam Types</a>
+      <a href="{% url 'exams:exam_register' %}" class="btn btn-primary">+ Register Student for Exam</a>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Exam Fee Collection Summary (Manager & Exam Manager) -->
+{% if fee_summary %}
+<div class="card-grid" style="margin-bottom:20px;">
+  <div class="card">
+    <small style="color:#4b5563;">Exam Fees Collected Separately</small>
+    <h2 style="margin-top:4px; color:#065f46;">&#8377;{{ fee_summary.collected_separately }}</h2>
+  </div>
+  <div class="card">
+    <small style="color:#4b5563;">Exam Fees Pending Collection</small>
+    <h2 style="margin-top:4px; color:#d32017;">&#8377;{{ fee_summary.pending_amount }}</h2>
+  </div>
+  <div class="card">
+    <small style="color:#4b5563;">Included in Main Course Fee</small>
+    <h2 style="margin-top:4px;">{{ fee_summary.included_count }} student(s)</h2>
+  </div>
+</div>
+{% endif %}
+
+<!-- Filters -->
+<form method="get" class="filter-bar" style="align-items:flex-end;">
+  <input type="text" name="q" value="{{ filters.q }}" class="form-control" placeholder="Search student, mobile, course...">
+  <select name="status" class="form-control">
+    <option value="">All Exam Statuses</option>
+    <option value="PENDING" {% if filters.status == 'PENDING' %}selected{% endif %}>Pending (Not Given Yet)</option>
+    <option value="COMPLETED" {% if filters.status == 'COMPLETED' %}selected{% endif %}>Completed</option>
+    <option value="ABSENT" {% if filters.status == 'ABSENT' %}selected{% endif %}>Absent</option>
+  </select>
+  <select name="fee_status" class="form-control">
+    <option value="">All Exam Fee Statuses</option>
+    <option value="PENDING" {% if filters.fee_status == 'PENDING' %}selected{% endif %}>Exam Fee Pending</option>
+    <option value="PAID_SEPARATELY" {% if filters.fee_status == 'PAID_SEPARATELY' %}selected{% endif %}>Paid to Exam Manager</option>
+    <option value="INCLUDED_IN_MAIN" {% if filters.fee_status == 'INCLUDED_IN_MAIN' %}selected{% endif %}>Included in Main Fee</option>
+  </select>
+  <select name="exam_type" class="form-control">
+    <option value="">All Exam Types</option>
+    {% for et in exam_types %}
+      <option value="{{ et.pk }}" {% if filters.exam_type == et.pk|stringformat:"s" %}selected{% endif %}>{{ et.name }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit" class="btn btn-dark">Filter</button>
+  <a href="{% url 'exams:exam_list' %}" class="btn btn-outline">Reset</a>
+</form>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Student &amp; Fee Alert</th>
+        <th>Course &amp; Exam</th>
+        <th>Marks (T:30 + P:70)</th>
+        <th>Exam Fee (&#8377;250)</th>
+        <th>Status</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for ex in exams %}
+        <tr>
+          <td>
+            <a href="{% url 'students:student_detail' ex.student_course.student.pk %}" style="font-weight:700; color:#111; text-decoration:none;">
+              {{ ex.student_course.student.name }}
+            </a>
+            <small style="color:#4b5563;">({{ ex.student_course.student.short_id }})</small>
+            {% if ex.main_fee_due > 0 %}
+              <div style="margin-top:4px;">
+                <span class="badge" style="background:#dc2626; color:#fff;">Main Fee Due: &#8377;{{ ex.main_fee_due }}</span>
+              </div>
+            {% endif %}
+          </td>
+          <td style="font-size:0.84rem;">
+            <span class="badge badge-cat">{{ ex.student_course.course.code }}</span>
+            <strong>{{ ex.exam_type.name }}</strong><br>
+            <small style="color:#4b5563;">
+              Trainer: {{ ex.student_course.trainer.username|default:"—" }}
+              {% if ex.exam_date %} &bull; Taken: {{ ex.exam_date|date:"d M Y" }}{% elif ex.scheduled_date %} &bull; Sched: {{ ex.scheduled_date|date:"d M Y" }}{% endif %}
+            </small>
+          </td>
+          <td style="font-size:0.85rem;">
+            <div>T: <strong>{{ ex.theory_marks|default:"—" }}</strong>/{{ ex.exam_type.max_theory_marks }} &nbsp;|&nbsp; P: <strong>{{ ex.practical_marks|default:"—" }}</strong>/{{ ex.exam_type.max_practical_marks }}</div>
+            {% if ex.total_marks is not None %}
+              <div style="margin-top:3px;">
+                Total: <strong>{{ ex.total_marks }}/100</strong>
+                <span class="badge {% if ex.is_passed %}badge-active{% else %}badge-inactive{% endif %}">{{ ex.grade }}</span>
+              </div>
+            {% endif %}
+          </td>
+          <td style="font-size:0.82rem;">
+            <strong>&#8377;{{ ex.exam_fee }}</strong><br>
+            <span class="badge {% if ex.exam_fee_status == 'PAID_SEPARATELY' %}badge-active{% elif ex.exam_fee_status == 'PENDING' %}badge-inactive{% else %}badge-center{% endif %}">
+              {{ ex.get_exam_fee_status_display }}
+            </span>
+          </td>
+          <td>
+            <span class="badge {% if ex.status == 'COMPLETED' %}badge-active{% elif ex.status == 'PENDING' %}badge-center{% else %}badge-inactive{% endif %}">
+              {{ ex.get_status_display }}
+            </span>
+          </td>
+          <td>
+            <div style="display:flex; gap:5px; flex-wrap:wrap;">
+              {% if request.user.is_manager or request.user.is_exam_manager %}
+                <a href="{% url 'exams:evaluate_exam' ex.pk %}" class="btn btn-dark btn-sm">Review / Marks / Fee</a>
+                {% if ex.can_generate_certificate %}
+                  <form method="post" action="{% url 'exams:generate_certificate' ex.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-primary btn-sm">Generate Cert</button>
+                  </form>
+                {% elif ex.certificate %}
+                  <a href="{% url 'exams:certificate_print' ex.certificate.pk %}" target="_blank" class="btn btn-outline btn-sm">Print Cert</a>
+                {% endif %}
+                <a href="{% url 'exams:exam_delete' ex.pk %}" class="btn btn-danger btn-sm">Delete</a>
+              {% elif request.user.is_trainer %}
+                <a href="{% url 'exams:enter_theory' ex.pk %}" class="btn btn-primary btn-sm">Theory Marks (30)</a>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6">No exam records found.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

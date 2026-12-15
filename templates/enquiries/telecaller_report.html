@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}TeleCaller Call & Follow-Up Report{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">TeleCaller Performance Report</h1>
+    <p class="page-subtitle">Daily and monthly call volume, follow-ups taken, and confirmed center visits.</p>
+  </div>
+  <a href="{% url 'enquiries:enquiry_list' %}" class="btn btn-outline">← Back to Enquiries</a>
+</div>
+
+<!-- Date & Month Filter -->
+<form method="get" class="filter-bar" style="align-items:flex-end;">
+  <div style="flex:1; min-width:180px;">
+    <label class="form-label" for="id_date">Select Day</label>
+    <input type="date" id="id_date" name="date" value="{{ selected_date|date:'Y-m-d' }}" class="form-control">
+  </div>
+  <div style="flex:1; min-width:180px;">
+    <label class="form-label" for="id_month">Select Month</label>
+    <input type="month" id="id_month" name="month" value="{{ selected_month|date:'Y-m' }}" class="form-control">
+  </div>
+  <button type="submit" class="btn btn-primary">Apply Filter</button>
+</form>
+
+<!-- Daily Report Table -->
+<h3 style="margin:18px 0 10px;">Daily Report ({{ selected_date|date:"d M Y" }})</h3>
+<div class="table-wrap" style="margin-bottom:26px;">
+  <table>
+    <thead>
+      <tr>
+        <th>TeleCaller</th>
+        <th>Total Calls</th>
+        <th>Fresh Calls</th>
+        <th>Follow-Ups Taken</th>
+        <th>Visits Confirmed</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for tc in daily_stats %}
+        <tr>
+          <td><strong>{{ tc.get_full_name|default:tc.username }}</strong> (@{{ tc.username }})</td>
+          <td><strong>{{ tc.total_calls }}</strong></td>
+          <td>{{ tc.fresh_calls }}</td>
+          <td><span class="badge badge-center">{{ tc.followups_taken }}</span></td>
+          <td><span class="badge badge-active">{{ tc.visits_confirmed }}</span></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5">No TeleCallers found.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<!-- Monthly Report Table -->
+<h3 style="margin:18px 0 10px;">Monthly Report ({{ selected_month|date:"F Y" }})</h3>
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>TeleCaller</th>
+        <th>Total Calls</th>
+        <th>Fresh Calls</th>
+        <th>Follow-Ups Taken</th>
+        <th>Visits Confirmed</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for tc in monthly_stats %}
+        <tr>
+          <td><strong>{{ tc.get_full_name|default:tc.username }}</strong> (@{{ tc.username }})</td>
+          <td><strong>{{ tc.total_calls }}</strong></td>
+          <td>{{ tc.fresh_calls }}</td>
+          <td><span class="badge badge-center">{{ tc.followups_taken }}</span></td>
+          <td><span class="badge badge-active">{{ tc.visits_confirmed }}</span></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5">No TeleCallers found.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

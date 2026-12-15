@@ -1,0 +1,70 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Certificate {{ certificate.certificate_no }} | Matrix Computer Education</title>
+  <style>
+    body { font-family: Georgia, serif; background: #f3f4f6; padding: 24px; color: #111; }
+    .cert-frame {
+      max-width: 960px; margin: 0 auto; background: #fff; padding: 42px;
+      border: 10px double #d32017; outline: 3px solid #111; outline-offset: -18px;
+      text-align: center;
+    }
+    .cert-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    .cert-top img.logo { height: 60px; }
+    .cert-top img.photo { width: 88px; height: 105px; object-fit: cover; border: 2px solid #111; }
+    h1 { font-size: 2.2rem; letter-spacing: 2px; color: #d32017; margin: 10px 0 4px; }
+    .student-name { font-size: 2rem; font-weight: bold; border-bottom: 2px solid #111; display: inline-block; padding: 4px 28px; margin: 14px 0; }
+    .meta-grid { display: flex; justify-content: space-around; margin: 24px 0; font-family: Arial, sans-serif; font-size: 0.95rem; }
+    .signatures { display: flex; justify-content: space-between; margin-top: 56px; font-family: Arial, sans-serif; font-size: 0.9rem; }
+    .sig-line { border-top: 1px solid #111; padding-top: 6px; width: 200px; }
+    .print-btn { margin-top: 22px; padding: 10px 22px; background: #d32017; color: #fff; border: none; border-radius: 6px; font-size: 0.95rem; cursor: pointer; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .print-btn { display: none; }
+      @page { size: landscape; margin: 10mm; }
+    }
+  </style>
+</head>
+<body>
+  <div class="cert-frame">
+    <div class="cert-top">
+      <img src="{% static 'images/matrix.png' %}" alt="Matrix Computer Education" class="logo">
+      <div style="font-family:Arial, sans-serif; text-align:right; font-size:0.85rem;">
+        <div><strong>Cert No:</strong> {{ certificate.certificate_no }}</div>
+        <div><strong>Student ID:</strong> {{ certificate.student_exam.student_course.student.short_id }}</div>
+        <div><strong>Issue Date:</strong> {{ certificate.issue_date|date:"d M Y" }}</div>
+      </div>
+      {% if certificate.student_exam.student_course.student.photo %}
+        <img src="{{ certificate.student_exam.student_course.student.photo.url }}" alt="Student Photo" class="photo">
+      {% endif %}
+    </div>
+
+    <h1>CERTIFICATE OF COMPLETION</h1>
+    <p style="font-style:italic; font-size:1.05rem;">This is proudly presented to</p>
+
+    <div class="student-name">{{ certificate.student_exam.student_course.student.name }}</div>
+
+    <p style="font-size:1.1rem; line-height:1.7; max-width:740px; margin:12px auto;">
+      for successfully completing the course <strong>{{ certificate.student_exam.student_course.course.name }}</strong>
+      at <strong>Matrix Computer Education</strong> on
+      <strong>{{ certificate.student_exam.student_course.completion_date|date:"d M Y" }}</strong>.
+    </p>
+
+    <div class="meta-grid">
+      <div><strong>Theory:</strong> {{ certificate.student_exam.theory_marks }} / {{ certificate.student_exam.exam_type.max_theory_marks }}</div>
+      <div><strong>Practical:</strong> {{ certificate.student_exam.practical_marks }} / {{ certificate.student_exam.exam_type.max_practical_marks }}</div>
+      <div><strong>Total Marks:</strong> {{ certificate.student_exam.total_marks }} / 100</div>
+      <div><strong>Grade:</strong> <span style="color:#d32017; font-weight:700;">{{ certificate.student_exam.grade }}</span></div>
+    </div>
+
+    <div class="signatures">
+      <div class="sig-line">Exam Controller</div>
+      <div class="sig-line">Center Director</div>
+    </div>
+
+    <button class="print-btn" onclick="window.print()">Print / Save PDF Certificate</button>
+  </div>
+</body>
+</html>

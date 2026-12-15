@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}{% if object %}Edit Center{% else %}New Center{% endif %}{% endblock %}
+
+{% block content %}
+<div class="card form-card">
+  <h2 style="margin-bottom:18px;">{% if object %}Edit Center: {{ object.name }}{% else %}Add New Center{% endif %}</h2>
+
+  <form method="post">
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+      <div class="alert alert-error">{{ form.non_field_errors|striptags }}</div>
+    {% endif %}
+
+    <div class="form-group">
+      <label class="form-label" for="{{ form.name.id_for_label }}">Center Name</label>
+      {{ form.name }}
+      <div class="field-error">{{ form.name.errors|striptags }}</div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label" for="{{ form.address.id_for_label }}">Address</label>
+      {{ form.address }}
+    </div>
+
+    <div class="form-group">
+      <label class="form-label" for="{{ form.contact_no.id_for_label }}">Contact Number</label>
+      {{ form.contact_no }}
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label" for="{{ form.open_time.id_for_label }}">Open Time</label>
+        {{ form.open_time }}
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="{{ form.close_time.id_for_label }}">Close Time</label>
+        {{ form.close_time }}
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label" for="{{ form.present_counsellors.id_for_label }}">Present Counsellors (Hold Ctrl/Cmd to select multiple)</label>
+      {{ form.present_counsellors }}
+    </div>
+
+    <div class="form-group">
+      <label>{{ form.is_active }} Center is Active</label>
+    </div>
+
+    <div class="action-bar">
+      <button type="submit" class="btn btn-primary">Save Center</button>
+      <a href="{% url 'centers:center_list' %}" class="btn btn-outline">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

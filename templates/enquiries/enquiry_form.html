@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{% if object %}Edit Enquiry{% else %}New Enquiry{% endif %}{% endblock %}
+
+{% block content %}
+<div class="card form-card">
+  <h2 style="margin-bottom:18px;">{% if object %}Edit Enquiry: {{ object.name }}{% else %}Add New Enquiry{% endif %}</h2>
+
+  <form method="post">
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+      <div class="alert alert-error">{{ form.non_field_errors|striptags }}</div>
+    {% endif %}
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label" for="{{ form.name.id_for_label }}">Student Name</label>
+        {{ form.name }}
+        <div class="field-error">{{ form.name.errors|striptags }}</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="{{ form.mobile_no.id_for_label }}">Mobile Number (Unique)</label>
+        {{ form.mobile_no }}
+        <div class="field-error">{{ form.mobile_no.errors|striptags }}</div>
+      </div>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label" for="{{ form.alt_mobile_no.id_for_label }}">Alternate Mobile</label>
+        {{ form.alt_mobile_no }}
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="{{ form.email.id_for_label }}">Email</label>
+        {{ form.email }}
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label" for="{{ form.interested_courses.id_for_label }}">Interested Courses</label>
+      {{ form.interested_courses }}
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label" for="{{ form.preferred_center.id_for_label }}">Preferred Center</label>
+        {{ form.preferred_center }}
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="{{ form.preferred_batch.id_for_label }}">Preferred Batch</label>
+        {{ form.preferred_batch }}
+      </div>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label" for="{{ form.source.id_for_label }}">Lead Source</label>
+        {{ form.source }}
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="{{ form.status.id_for_label }}">Status</label>
+        {{ form.status }}
+      </div>
+    </div>
+    <!-- Conditional Source Fields -->
+    <div class="form-group source-conditional" data-source="INTERNET" style="display:none;">
+      <label class="form-label" for="{{ form.online_platform.id_for_label }}">Online Platform (Instagram / Facebook / Google)</label>
+      {{ form.online_platform }}
+      <div class="field-error">{{ form.online_platform.errors|striptags }}</div>
+    </div>
+
+    <div class="form-group source-conditional" data-source="SEMINAR" style="display:none;">
+      <label class="form-label" for="{{ form.institution.id_for_label }}">School / College Name</label>
+      {{ form.institution }}
+      <div class="field-error">{{ form.institution.errors|striptags }}</div>
+    </div>
+
+    <div class="form-group source-conditional" data-source="TRAINER_REFERRAL" style="display:none;">
+      <label class="form-label" for="{{ form.referred_by_trainer.id_for_label }}">Referred By Trainer</label>
+      {{ form.referred_by_trainer }}
+      <div class="field-error">{{ form.referred_by_trainer.errors|striptags }}</div>
+    </div>
+
+    <div class="form-row source-conditional" data-source="STUDENT_REFERRAL" style="display:none;">
+      <div class="form-group">
+        <label class="form-label" for="{{ form.referred_by_student_name.id_for_label }}">Referring Student Name</label>
+        {{ form.referred_by_student_name }}
+        <div class="field-error">{{ form.referred_by_student_name.errors|striptags }}</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="{{ form.referred_by_student_id.id_for_label }}">Referring Student ID (Optional)</label>
+        {{ form.referred_by_student_id }}
+      </div>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label" for="{{ form.admission_probability.id_for_label }}">Admission Probability</label>
+        {{ form.admission_probability }}
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="{{ form.next_followup_at.id_for_label }}">Next Follow-Up</label>
+        {{ form.next_followup_at }}
+      </div>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label" for="{{ form.assigned_counsellor.id_for_label }}">Assigned Counsellor</label>
+        {{ form.assigned_counsellor }}
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="{{ form.assigned_telecaller.id_for_label }}">Assigned TeleCaller</label>
+        {{ form.assigned_telecaller }}
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label" for="{{ form.notes.id_for_label }}">Notes</label>
+      {{ form.notes }}
+    </div>
+
+    <div class="action-bar">
+      <button type="submit" class="btn btn-primary">Save Enquiry</button>
+      <a href="{% url 'enquiries:enquiry_list' %}" class="btn btn-outline">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}<script src="{% static 'enquiries/js/enquiries.js' %}"></script>{% endblock %}

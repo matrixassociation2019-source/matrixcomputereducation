@@ -1,0 +1,313 @@
+from decimal import Decimal
+from django import forms
+from django.forms import inlineformset_factory
+from accounts.models import FeeChangeRequest, RoleChoices, User
+from centers.models import Batch, Center
+from courses.models import Course
+from .models import Installment, InstallmentSchedule, Student, StudentCourse,CourseExtensionRequest
+
+
+class StudentAdmissionForm(forms.ModelForm):
+    # Optional first payment collected at the time of admission
+    initial_payment_amount = forms.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        required=False,
+        min_value=Decimal("0.00"),
+        initial=Decimal("0.00"),
+        widget=forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "0"}),
+        label="Initial Fee Paid Today (₹)",
+    )
+    initial_payment_mode = forms.ChoiceField(
+        choices=Installment.PaymentMode.choices,
+        required=False,
+        initial=Installment.PaymentMode.CASH,
+        widget=forms.Select(attrs={"class": "form-control"}),
+        label="Payment Mode",
+    )
+
+    class Meta:
+        model = Student
+        fields = [
+            "photo",
+            "name",
+            "mobile_no",
+            "alt_mobile_no",
+            "email",
+            "date_of_birth",
+            "qualification",
+            "address",
+            "guardian_name",
+            "guardian_mobile",
+            "counsellor",
+            "joining_date",
+            "status",
+            "official_fee",
+            "discount_percent",
+            "discount_cash",
+        ]
+        widgets = {
+            "photo": forms.ClearableFileInput(attrs={"class": "form-control", "accept": "image/*"}),
+            "name": forms.TextInput(attrs={"class": "form-control"}),
+            "mobile_no": forms.TextInput(attrs={"class": "form-control"}),
+            "alt_mobile_no": forms.TextInput(attrs={"class": "form-control"}),
+            "email": forms.EmailInput(attrs={"class": "form-control"}),
+            "date_of_birth": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+            "qualification": forms.TextInput(attrs={"class": "form-control", "placeholder": "e.g., 12th, SYBSc IT"}),
+            "address": forms.Textarea(attrs={"class": "form-control", "rows": 2}),
+            "guardian_name": forms.TextInput(attrs={"class": "form-control"}),
+            "guardian_mobile": forms.TextInput(attrs={"class": "form-control"}),
+            "counsellor": forms.Select(attrs={"class": "form-control"}),
+            "joining_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+            "status": forms.Select(attrs={"class": "form-control"}),
+            "official_fee": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "readonly": "readonly"}),
+            "discount_percent": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "0", "max": "100"}),
+            "discount_cash": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "0"}),
+        }
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["counsellor"].queryset = User.objects.filter(
+            groups__name=RoleChoices.COUNSELLOR, is_active=True
+        ).distinct()
+        if user and user.is_counsellor and not user.is_manager:
+            self.fields["counsellor"].initial = user
+            self.fields["counsellor"].disabled = True
+
+class StudentCourseForm(forms.ModelForm):
+    class Meta:
+        model = StudentCourse
+        fields = ["course", "status", "center", "batch", "trainer", "start_date"]
+        widgets = {
+            "course": forms.Select(attrs={"class": "form-control course-select"}),
+            "status": forms.Select(attrs={"class": "form-control"}),
+            "center": forms.Select(attrs={"class": "form-control"}),
+            "batch": forms.Select(attrs={"class": "form-control"}),
+            "trainer": forms.Select(attrs={"class": "form-control"}),
+            "start_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["course"].queryset = Course.objects.filter(is_active=True)
+        self.fields["center"].queryset = Center.objects.filter(is_active=True)
+        self.fields["batch"].queryset = Batch.objects.filter(is_active=True)
+        self.fields["trainer"].queryset = User.objects.filter(
+            groups__name=RoleChoices.TRAINER, is_active=True
+        ).distinct()
+        self.fields["status"].choices = [
+            (StudentCourse.Status.ACTIVE, "Ongoing (Start Now)"),
+            (StudentCourse.Status.PENDING, "Pending (Start Later)"),
+        ]
+
+
+class StudentCourseBatchForm(forms.ModelForm):
+    """Used by Batch Manager & Manager to update Center, Batch, Trainer, Status, or Completion Date."""
+    class Meta:
+        model = StudentCourse
+        fields = ["center", "batch", "trainer", "status", "start_date", "completion_date"]
+        widgets = {
+            "center": forms.Select(attrs={"class": "form-control"}),
+            "batch": forms.Select(attrs={"class": "form-control"}),
+            "trainer": forms.Select(attrs={"class": "form-control"}),
+            "status": forms.Select(attrs={"class": "form-control"}),
+            "start_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+            "completion_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["trainer"].queryset = User.objects.filter(
+            groups__name=RoleChoices.TRAINER, is_active=True
+        ).distinct()
+
+
+class StartPendingCourseForm(forms.ModelForm):
+    """Assigns Center, Batch, Trainer, and Start Date when starting a Pending course."""
+    class Meta:
+        model = StudentCourse
+        fields = ["center", "batch", "trainer", "start_date"]
+        widgets = {
+            "center": forms.Select(attrs={"class": "form-control", "required": "required"}),
+            "batch": forms.Select(attrs={"class": "form-control", "required": "required"}),
+            "trainer": forms.Select(attrs={"class": "form-control"}),
+            "start_date": forms.DateInput(attrs={"class": "form-control", "type": "date", "required": "required"}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["center"].required = True
+        self.fields["batch"].required = True
+        self.fields["start_date"].required = True
+        self.fields["trainer"].queryset = User.objects.filter(
+            groups__name=RoleChoices.TRAINER, is_active=True
+        ).distinct()
+
+
+class CourseExtensionRequestForm(forms.ModelForm):
+    class Meta:
+        model = CourseExtensionRequest
+        fields = ["extra_days", "reason"]
+        widgets = {
+            "extra_days": forms.NumberInput(attrs={"class": "form-control", "min": "1", "max": "180", "placeholder": "e.g., 7"}),
+            "reason": forms.Textarea(attrs={"class": "form-control", "rows": 2, "placeholder": "Explain why extra working days are needed..."}),
+        }
+
+
+StudentCourseFormSet = inlineformset_factory(
+    Student,
+    StudentCourse,
+    form=StudentCourseForm,
+    extra=1,
+    can_delete=True,
+)
+
+
+class InstallmentScheduleForm(forms.ModelForm):
+    class Meta:
+        model = InstallmentSchedule
+        fields = ["due_date", "amount", "remarks"]
+        widgets = {
+            "due_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+            "amount": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "1"}),
+            "remarks": forms.TextInput(attrs={"class": "form-control", "placeholder": "e.g., 2nd Installment"}),
+        }
+
+
+InstallmentScheduleFormSet = inlineformset_factory(
+    Student,
+    InstallmentSchedule,
+    form=InstallmentScheduleForm,
+    extra=1,
+    can_delete=True,
+)
+
+
+class InstallmentForm(forms.ModelForm):
+    class Meta:
+        model = Installment
+        fields = ["amount", "payment_date", "payment_mode", "remarks"]
+        widgets = {
+            "amount": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "1"}),
+            "payment_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+            "payment_mode": forms.Select(attrs={"class": "form-control"}),
+            "remarks": forms.TextInput(attrs={"class": "form-control", "placeholder": "UPI Ref / Note"}),
+        }
+
+
+class StudentCourseBatchForm(forms.ModelForm):
+    """Used by Batch Manager & Manager to update a student's center, batch, or trainer."""
+    class Meta:
+        model = StudentCourse
+        fields = ["center", "batch", "trainer", "status", "completion_date"]
+        widgets = {
+            "center": forms.Select(attrs={"class": "form-control"}),
+            "batch": forms.Select(attrs={"class": "form-control"}),
+            "trainer": forms.Select(attrs={"class": "form-control"}),
+            "status": forms.Select(attrs={"class": "form-control"}),
+            "completion_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["trainer"].queryset = User.objects.filter(
+            groups__name=RoleChoices.TRAINER, is_active=True
+        ).distinct()
+
+
+class FeeChangeRequestCreateForm(forms.ModelForm):
+    class Meta:
+        model = FeeChangeRequest
+        fields = ["requested_amount", "reason"]
+        widgets = {
+            "requested_amount": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "0"}),
+            "reason": forms.Textarea(attrs={"class": "form-control", "rows": 2, "placeholder": "Explain why the locked fee needs to be changed..."}),
+        }
+
+class StudentManagerEditForm(forms.ModelForm):
+    class Meta:
+        model = Student
+        fields = [
+            "photo",
+            "name",
+            "mobile_no",
+            "alt_mobile_no",
+            "email",
+            "date_of_birth",
+            "qualification",
+            "address",
+            "guardian_name",
+            "guardian_mobile",
+            "counsellor",
+            "joining_date",
+            "status",
+            "official_fee",
+            "discount_percent",
+            "discount_cash",
+            "is_fee_locked",
+        ]
+        widgets = {
+            "photo": forms.ClearableFileInput(attrs={"class": "form-control", "accept": "image/*"}),
+            "name": forms.TextInput(attrs={"class": "form-control"}),
+            "mobile_no": forms.TextInput(attrs={"class": "form-control"}),
+            "alt_mobile_no": forms.TextInput(attrs={"class": "form-control"}),
+            "email": forms.EmailInput(attrs={"class": "form-control"}),
+            "date_of_birth": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+            "qualification": forms.TextInput(attrs={"class": "form-control"}),
+            "address": forms.Textarea(attrs={"class": "form-control", "rows": 2}),
+            "guardian_name": forms.TextInput(attrs={"class": "form-control"}),
+            "guardian_mobile": forms.TextInput(attrs={"class": "form-control"}),
+            "counsellor": forms.Select(attrs={"class": "form-control"}),
+            "joining_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+            "status": forms.Select(attrs={"class": "form-control"}),
+            "official_fee": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "0"}),
+            "discount_percent": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "0", "max": "100"}),
+            "discount_cash": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "0"}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["counsellor"].queryset = User.objects.filter(
+            groups__name=RoleChoices.COUNSELLOR, is_active=True
+        ).distinct()
+
+class StudentTrainerEditForm(forms.ModelForm):
+    """Trainers can edit basic student profile info only (no fees, no status)."""
+    class Meta:
+        model = Student
+        fields = [
+            "photo",
+            "name",
+            "mobile_no",
+            "alt_mobile_no",
+            "email",
+            "date_of_birth",
+            "qualification",
+            "address",
+            "guardian_name",
+            "guardian_mobile",
+        ]
+        widgets = {
+            "photo": forms.ClearableFileInput(attrs={"class": "form-control", "accept": "image/*"}),
+            "name": forms.TextInput(attrs={"class": "form-control"}),
+            "mobile_no": forms.TextInput(attrs={"class": "form-control"}),
+            "alt_mobile_no": forms.TextInput(attrs={"class": "form-control"}),
+            "email": forms.EmailInput(attrs={"class": "form-control"}),
+            "date_of_birth": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+            "qualification": forms.TextInput(attrs={"class": "form-control"}),
+            "address": forms.Textarea(attrs={"class": "form-control", "rows": 2}),
+            "guardian_name": forms.TextInput(attrs={"class": "form-control"}),
+            "guardian_mobile": forms.TextInput(attrs={"class": "form-control"}),
+        }
+
+
+class StudentCounsellorEditForm(StudentTrainerEditForm):
+    """Counsellors can edit full student record (including joining date & status), but NOT fees."""
+    class Meta(StudentTrainerEditForm.Meta):
+        fields = StudentTrainerEditForm.Meta.fields + ["joining_date", "status"]
+        widgets = {
+            **StudentTrainerEditForm.Meta.widgets,
+            "joining_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+            "status": forms.Select(attrs={"class": "form-control"}),
+        }
+

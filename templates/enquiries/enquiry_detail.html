@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}{{ enquiry.name }} | Enquiry{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">{{ enquiry.name }}</h1>
+    <p class="page-subtitle">
+      Mobile: <strong>{{ enquiry.mobile_no }}</strong>
+      {% if enquiry.alt_mobile_no %} • Alt: {{ enquiry.alt_mobile_no }}{% endif %}
+      • Source: {{ enquiry.source_detail_display }}
+    </p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'enquiries:enquiry_list' %}" class="btn btn-outline">← Back to Queue</a>
+    <a href="{% url 'enquiries:enquiry_update' enquiry.pk %}" class="btn btn-dark">Edit Enquiry</a>
+    {% if request.user.is_manager or request.user.is_counsellor %}
+  {% if enquiry.status != 'CONVERTED' %}
+    <a href="{% url 'students:convert_enquiry' enquiry.pk %}" class="btn btn-primary">Convert to Student</a>
+  {% endif %}
+{% endif %}
+  </div>
+</div>
+
+<div class="card-grid" style="margin-bottom:22px;">
+  <!-- Lead Summary -->
+  <div class="card">
+    <h3 style="margin-bottom:12px;">Lead Details</h3>
+    <div class="capacity-list">
+      <div class="capacity-item"><span>Status</span><strong>{{ enquiry.get_status_display }}</strong></div>
+      <div class="capacity-item"><span>Probability</span><strong>{{ enquiry.get_admission_probability_display }}</strong></div>
+      <div class="capacity-item"><span>Counsellor</span><strong>{{ enquiry.assigned_counsellor.username|default:"Unassigned" }}</strong></div>
+      <div class="capacity-item"><span>TeleCaller</span><strong>{{ enquiry.assigned_telecaller.username|default:"Unassigned" }}</strong></div>
+      <div class="capacity-item"><span>Preferred Center</span><strong>{{ enquiry.preferred_center.name|default:"—" }}</strong></div>
+      <div class="capacity-item"><span>Preferred Batch</span><strong>{{ enquiry.preferred_batch.name|default:"—" }}</strong></div>
+      <div class="capacity-item">
+        <span>Interested Courses</span>
+        <strong>
+          {% for c in enquiry.interested_courses.all %}{{ c.code }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}
+        </strong>
+      </div>
+    </div>
+    {% if enquiry.notes %}
+      <p style="margin-top:12px; font-size:0.85rem; color:#4b5563;"><strong>Notes:</strong> {{ enquiry.notes }}</p>
+    {% endif %}
+  </div>
+
+  <!-- 1-Click Call Logger -->
+  <div class="card" style="border-top:4px solid #d32017;">
+    <h3 style="margin-bottom:12px;">Log Call & Schedule Follow-Up</h3>
+    <form method="post" action="{% url 'enquiries:log_followup' enquiry.pk %}">
+      {% csrf_token %}
+      <div class="form-group">
+        <label class="form-label" for="{{ followup_form.call_outcome.id_for_label }}">Call Outcome</label>
+        {{ followup_form.call_outcome }}
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="{{ followup_form.next_followup_at.id_for_label }}">Next Follow-Up Date & Time</label>
+        {{ followup_form.next_followup_at }}
+        <p class="help-text">A reminder will automatically trigger for the TeleCaller at this time.</p>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="{{ followup_form.remarks.id_for_label }}">Call Remarks</label>
+        {{ followup_form.remarks }}
+      </div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">Save Call Log</button>
+    </form>
+  </div>
+</div>
+
+<!-- Call History Table -->
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Date & Time</th>
+        <th>Called By</th>
+        <th>Outcome</th>
+        <th>Next Follow-Up</th>
+        <th>Remarks</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for log in logs %}
+        <tr>
+          <td>{{ log.created_at|date:"d M Y, h:i A" }}</td>
+          <td><strong>{{ log.actor.username|default:"System" }}</strong></td>
+          <td><span class="badge badge-center">{{ log.get_call_outcome_display }}</span></td>
+          <td>{{ log.next_followup_at|date:"d M Y, h:i A"|default:"—" }}</td>
+          <td>{{ log.remarks|default:"—" }}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5">No calls logged for this student yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

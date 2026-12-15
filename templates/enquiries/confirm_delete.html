@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Delete Enquiry{% endblock %}
+
+{% block content %}
+<div class="card form-card" style="text-align:center;">
+  <h2 style="color:#d32017; margin-bottom:10px;">Confirm Deletion</h2>
+  <p style="margin-bottom:20px; color:#4b5563;">
+    Permanently delete enquiry <strong>{{ object }}</strong> and all its call logs?
+  </p>
+  <form method="post" class="action-bar" style="justify-content:center;">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-danger">Yes, Delete</button>
+    <a href="{% url 'enquiries:enquiry_list' %}" class="btn btn-outline">Cancel</a>
+  </form>
+</div>
+{% endblock %}

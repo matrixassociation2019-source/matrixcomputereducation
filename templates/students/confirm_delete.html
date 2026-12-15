@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Delete Student{% endblock %}
+
+{% block content %}
+<div class="card form-card" style="text-align:center;">
+  <h2 style="color:#d32017; margin-bottom:10px;">Confirm Deletion</h2>
+  <p style="margin-bottom:20px; color:#4b5563;">Permanently delete student <strong>{{ object }}</strong> and all fee/enrollment records?</p>
+  <form method="post" class="action-bar" style="justify-content:center;">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-danger">Yes, Delete</button>
+    <a href="{% url 'students:student_list' %}" class="btn btn-outline">Cancel</a>
+  </form>
+</div>
+{% endblock %}

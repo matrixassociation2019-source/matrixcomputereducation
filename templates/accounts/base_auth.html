@@ -1,0 +1,49 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}MIS Portal{% endblock %} | Matrix Computer Education</title>
+  <link rel="stylesheet" href="{% static 'accounts/css/auth.css' %}">
+</head>
+<body>
+  <main class="auth-wrapper">
+    <div class="auth-card">
+      <div class="brand-accent-bar"></div>
+
+      <div class="auth-body">
+        <header class="brand-header">
+          <img
+            src="{% static 'images/matrix.png' %}"
+            alt="Matrix Computer Education Logo"
+            class="brand-logo"
+          >
+          <div>
+            <span class="portal-badge">Staff MIS Portal</span>
+          </div>
+          <h1 class="auth-title">{% block heading %}{% endblock %}</h1>
+          <p class="auth-subtitle">{% block subheading %}{% endblock %}</p>
+        </header>
+
+        {% if messages %}
+          {% for message in messages %}
+            <div class="alert alert-{{ message.tags|default:'info' }}" role="alert">
+              <span>{{ message }}</span>
+              <button type="button" class="alert-close" aria-label="Close">×</button>
+            </div>
+          {% endfor %}
+        {% endif %}
+
+        {% block content %}{% endblock %}
+      </div>
+
+      <footer class="auth-footer">
+        © {% now "Y" %} Matrix Computer Education • Internal MIS
+      </footer>
+    </div>
+  </main>
+
+  <script src="{% static 'accounts/js/auth.js' %}"></script>
+</body>
+</html>

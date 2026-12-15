@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Change Batch / Trainer{% endblock %}
+
+{% block content %}
+<div class="card form-card">
+  <h2 style="margin-bottom:14px;">Update Batch / Trainer for {{ object.student.name }}</h2>
+  <p style="font-size:0.86rem; color:#4b5563; margin-bottom:18px;">Course: <strong>{{ object.course.name }}</strong></p>
+  <form method="post">
+    {% csrf_token %}
+    <div class="form-group"><label class="form-label">Center</label>{{ form.center }}</div>
+    <div class="form-group"><label class="form-label">Batch</label>{{ form.batch }}</div>
+    <div class="form-group"><label class="form-label">Trainer</label>{{ form.trainer }}</div>
+    <div class="form-group"><label class="form-label">Enrollment Status</label>{{ form.status }}</div>
+    <div class="action-bar">
+      <button type="submit" class="btn btn-primary">Save & Log Change</button>
+      <a href="{% url 'students:student_detail' object.student.pk %}" class="btn btn-outline">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

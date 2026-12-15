@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Evaluate Exam: {{ object.student_course.student.name }}{% endblock %}
+
+{% block content %}
+<div class="card form-card">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:14px;">
+    <div>
+      <h2>Evaluate &amp; Manage Exam</h2>
+      <p style="font-size:0.86rem; color:#4b5563;">
+        <strong>{{ object.student_course.student.name }}</strong> &bull; {{ object.student_course.course.name }} ({{ object.exam_type.name }})
+      </p>
+    </div>
+    {% if object.main_fee_due > 0 %}
+      <span class="badge" style="background:#dc2626; color:#fff;">Main Fee Due: &#8377;{{ object.main_fee_due }}</span>
+    {% endif %}
+  </div>
+
+  <form method="post">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="alert alert-error">{{ form.non_field_errors|striptags }}</div>{% endif %}
+
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">{{ form.theory_marks.label }}</label>{{ form.theory_marks }}</div>
+      <div class="form-group"><label class="form-label">{{ form.practical_marks.label }}</label>{{ form.practical_marks }}</div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Exam Taken Date</label>{{ form.exam_date }}</div>
+      <div class="form-group"><label class="form-label">Status</label>{{ form.status }}</div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Exam Fee (&#8377;)</label>{{ form.exam_fee }}</div>
+      <div class="form-group"><label class="form-label">Exam Fee Status</label>{{ form.exam_fee_status }}</div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Payment Mode</label>{{ form.exam_fee_mode }}</div>
+      <div class="form-group"><label class="form-label">Scheduled Date</label>{{ form.scheduled_date }}</div>
+    </div>
+    <div class="form-group"><label class="form-label">Remarks</label>{{ form.remarks }}</div>
+
+    <div class="action-bar">
+      <button type="submit" class="btn btn-primary">Save Evaluation &amp; Auto-Grade</button>
+      <a href="{% url 'exams:exam_list' %}" class="btn btn-outline">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

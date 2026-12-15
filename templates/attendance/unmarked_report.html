@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Unmarked Attendance Today{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Unmarked Attendance — {{ today|date:"d M Y" }}</h1>
+    <p class="page-subtitle">Active students whose attendance has not been marked today ({{ unmarked_list|length }} pending).</p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'dashboard' %}" class="btn btn-outline">← Dashboard</a>
+    <a href="{% url 'attendance:roll_call' %}?date={{ today|date:'Y-m-d' }}&scope=all" class="btn btn-primary">Open Roll-Call</a>
+  </div>
+</div>
+
+<!-- Filters: Trainer, Batch, Student -->
+<form method="get" class="filter-bar" style="align-items:flex-end;">
+  <div style="flex:1; min-width:180px;">
+    <label class="form-label" for="id_student">Student Name / Mobile</label>
+    <input type="text" id="id_student" name="student" value="{{ student_q }}" class="form-control" placeholder="Search student...">
+  </div>
+
+  <div style="flex:1; min-width:180px;">
+    <label class="form-label" for="id_trainer">Trainer</label>
+    <select id="id_trainer" name="trainer" class="form-control">
+      <option value="">All Trainers</option>
+      <option value="unassigned" {% if selected_trainer == 'unassigned' %}selected{% endif %}>Unassigned Trainer</option>
+      {% for t in trainers %}
+        <option value="{{ t.pk }}" {% if selected_trainer == t.pk|stringformat:"s" %}selected{% endif %}>
+          {{ t.get_full_name|default:t.username }} (@{{ t.username }})
+        </option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div style="flex:1; min-width:180px;">
+    <label class="form-label" for="id_batch">Batch</label>
+    <select id="id_batch" name="batch" class="form-control">
+      <option value="">All Batches</option>
+      {% for b in batches %}
+        <option value="{{ b.pk }}" {% if selected_batch == b.pk|stringformat:"s" %}selected{% endif %}>
+          {{ b.name }} ({{ b.start_time|time:"h:i A" }})
+        </option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div class="action-bar">
+    <button type="submit" class="btn btn-primary">Filter</button>
+    <a href="{% url 'attendance:unmarked_report' %}" class="btn btn-outline">Reset</a>
+  </div>
+</form>
+
+<!-- Unmarked Students Table -->
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Student</th>
+        <th>Course</th>
+        <th>Center</th>
+        <th>Batch</th>
+        <th>Assigned Trainer</th>
+        <th>Quick Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for sc in unmarked_list %}
+        <tr>
+          <td>
+            <a href="{% url 'students:student_detail' sc.student.pk %}" style="color:#111; font-weight:700; text-decoration:none;">
+              {{ sc.student.name }}
+            </a>
+            <br><small style="color:#4b5563;">{{ sc.student.short_id }} • {{ sc.student.mobile_no }}</small>
+          </td>
+          <td><span class="badge badge-cat">{{ sc.course.code }}</span> {{ sc.course.name }}</td>
+          <td>{{ sc.center.name }}</td>
+          <td>{{ sc.batch.name }}<br><small style="color:#4b5563;">{{ sc.batch.start_time|time:"h:i A" }} – {{ sc.batch.end_time|time:"h:i A" }}</small></td>
+          <td>
+            {% if sc.trainer %}
+              <strong>{{ sc.trainer.get_full_name|default:sc.trainer.username }}</strong>
+            {% else %}
+              <span class="badge badge-inactive">Unassigned</span>
+            {% endif %}
+          </td>
+          <td>
+            <a href="{% url 'attendance:roll_call' %}?date={{ today|date:'Y-m-d' }}&scope=all¢er={{ sc.center.pk }}&batch={{ sc.batch.pk }}" class="btn btn-dark btn-sm">
+              Mark Batch
+            </a>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6" style="color:#065f46; font-weight:600;">All matching students have their attendance marked today.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

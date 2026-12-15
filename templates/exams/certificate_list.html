@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Certificates{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Generated Certificates</h1>
+    <p class="page-subtitle">Print certificates and track student handover status.</p>
+  </div>
+  <a href="{% url 'exams:exam_list' %}" class="btn btn-outline">&larr; Back to Exams</a>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Certificate No</th>
+        <th>Student</th>
+        <th>Course &amp; Grade</th>
+        <th>Issue Date</th>
+        <th>Handover Status</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for cert in certificates %}
+        <tr>
+          <td><strong>{{ cert.certificate_no }}</strong></td>
+          <td>
+            {{ cert.student_exam.student_course.student.name }}
+            {% if cert.student_exam.main_fee_due > 0 %}
+              <br><span class="badge" style="background:#dc2626; color:#fff;">Main Fee Due: &#8377;{{ cert.student_exam.main_fee_due }}</span>
+            {% endif %}
+          </td>
+          <td>
+            <span class="badge badge-cat">{{ cert.student_exam.student_course.course.code }}</span>
+            {{ cert.student_exam.student_course.course.name }}<br>
+            <small>Score: <strong>{{ cert.student_exam.total_marks }}/100</strong> ({{ cert.student_exam.grade }})</small>
+          </td>
+          <td>{{ cert.issue_date|date:"d M Y" }}</td>
+          <td>
+            <span class="badge {% if cert.status == 'HANDED_OVER' %}badge-active{% else %}badge-center{% endif %}">
+              {{ cert.get_status_display }}
+            </span>
+          </td>
+          <td>
+            <a href="{% url 'exams:certificate_print' cert.pk %}" target="_blank" class="btn btn-primary btn-sm">Print / PDF</a>
+            <a href="{% url 'exams:certificate_status' cert.pk %}" class="btn btn-outline btn-sm">Update Status</a>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6">No certificates generated yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

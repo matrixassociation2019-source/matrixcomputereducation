@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Students{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Students & Fee Ledger</h1>
+    <p class="page-subtitle">Manage enrolled students, multi-center batches, and fee balances.</p>
+  </div>
+  <div class="action-bar">
+    {% if request.user.is_manager %}
+      <a href="{% url 'students:fee_change_list' %}" class="btn btn-outline">Fee Change Requests</a>
+    {% endif %}
+    {% if request.user.is_manager or request.user.is_counsellor %}
+      <a href="{% url 'students:student_admit' %}" class="btn btn-primary">+ Direct Admission</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="filter-bar">
+  <input type="text" id="student-search" class="form-control" placeholder="Search name, ID, mobile, or course...">
+  <select id="student-status-filter" class="form-control">
+    <option value="all">All Statuses</option>
+    <option value="ACTIVE">Active</option>
+    <option value="COMPLETED">Completed</option>
+    <option value="ON_HOLD">On Hold</option>
+    <option value="DROPPED">Dropped</option>
+  </select>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>ID / Student</th>
+        <th>Courses & Batches</th>
+        <th>Fees (Final / Paid / Rem.)</th>
+        <th>Status</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for st in students %}
+        <tr class="student-row"
+            data-search="{{ st.short_id }} {{ st.name }} {{ st.mobile_no }} {% for e in st.enrollments.all %}{{ e.course.code }} {{ e.center.name }} {% endfor %}"
+            data-status="{{ st.status }}">
+          <td>
+            <span class="badge badge-global">{{ st.short_id }}</span><br>
+            <strong>{{ st.name }}</strong><br>
+            <small style="color:#4b5563;">{{ st.mobile_no }}</small>
+          </td>
+          <td style="font-size:0.83rem;">
+            {% for e in st.enrollments.all %}
+              <div style="margin-bottom:4px;">
+                <span class="badge badge-cat">{{ e.course.code }}</span>
+                {{ e.center.name }} • {{ e.batch.name }}
+              </div>
+            {% empty %}
+              —
+            {% endfor %}
+          </td>
+          <td style="font-size:0.84rem;">
+            <div>Final: <strong>₹{{ st.final_fee }}</strong></div>
+            <div style="color:#065f46;">Paid: ₹{{ st.paid_fee }}</div>
+            <div style="color:#d32017;"><strong>Rem: ₹{{ st.remaining_fee }}</strong></div>
+          </td>
+          <td>
+            <span class="badge {% if st.status == 'ACTIVE' %}badge-active{% elif st.status == 'DROPPED' %}badge-inactive{% else %}badge-center{% endif %}">
+              {{ st.get_status_display }}
+            </span>
+          </td>
+          <td>
+            <a href="{% url 'students:student_detail' st.pk %}" class="btn btn-dark btn-sm">Open Profile</a>
+            {% if request.user.is_manager %}
+              <a href="{% url 'students:student_delete' st.pk %}" class="btn btn-danger btn-sm">Delete</a>
+              {% if request.user.is_manager %}
+  <a href="{% url 'students:student_update' st.pk %}" class="btn btn-outline btn-sm">Edit</a>
+{% elif request.user.is_counsellor or request.user.is_trainer %}
+  <a href="{% url 'students:student_profile_update' st.pk %}" class="btn btn-outline btn-sm">Edit</a>
+{% endif %}
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5">No students registered yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+  <script src="{% static 'students/js/students.js' %}"></script>
+{% endblock %}

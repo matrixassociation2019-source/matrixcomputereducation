@@ -1,0 +1,343 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard | Matrix Computer Education MIS</title>
+  <style>
+    :root {
+      --matrix-red: #d32017;
+      --matrix-red-dark: #a81810;
+      --matrix-black: #111111;
+      --gray-600: #4b5563;
+      --gray-200: #e5e7eb;
+      --bg: #f4f5f7;
+      --white: #ffffff;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg);
+      color: var(--matrix-black);
+      min-height: 100vh;
+    }
+
+    /* Navbar */
+    .navbar {
+      background: var(--white);
+      border-bottom: 3px solid var(--matrix-red);
+      padding: 12px 28px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+    }
+
+    .nav-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+    }
+
+    .nav-brand img {
+      height: 38px;
+      width: auto;
+    }
+
+    .nav-user {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .user-meta {
+      text-align: right;
+      font-size: 0.85rem;
+    }
+
+    .user-name {
+      font-weight: 700;
+      color: var(--matrix-black);
+    }
+
+    .role-badge {
+      display: inline-block;
+      font-size: 0.7rem;
+      font-weight: 700;
+      background: var(--matrix-black);
+      color: var(--white);
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-top: 2px;
+    }
+
+    .btn-logout {
+      background: var(--matrix-red);
+      color: var(--white);
+      border: none;
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-logout:hover {
+      background: var(--matrix-red-dark);
+    }
+
+    /* Main Content */
+    .container {
+      max-width: 1100px;
+      margin: 32px auto;
+      padding: 0 20px;
+    }
+
+    .welcome-card {
+      background: var(--white);
+      border-radius: 12px;
+      padding: 24px 28px;
+      border: 1px solid var(--gray-200);
+      margin-bottom: 24px;
+    }
+
+    .welcome-card h1 {
+      font-size: 1.45rem;
+      margin-bottom: 6px;
+    }
+
+    .welcome-card p {
+      color: var(--gray-600);
+      font-size: 0.92rem;
+    }
+
+    /* Module Grid */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--white);
+      border: 1px solid var(--gray-200);
+      border-top: 4px solid var(--matrix-black);
+      border-radius: 10px;
+      padding: 20px;
+      transition: transform 0.15s ease, border-top-color 0.15s ease;
+    }
+
+    .card:hover {
+      transform: translateY(-2px);
+      border-top-color: var(--matrix-red);
+    }
+
+    .card h3 {
+      font-size: 1.05rem;
+      margin-bottom: 6px;
+    }
+
+    .card p {
+      font-size: 0.84rem;
+      color: var(--gray-600);
+      margin-bottom: 14px;
+      line-height: 1.4;
+    }
+
+    .status-tag {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 4px;
+      background: #fef2f2;
+      color: var(--matrix-red);
+    }
+  </style>
+</head>
+<body>
+
+  <nav class="navbar">
+    <a href="{% url 'dashboard' %}" class="nav-brand">
+      <img src="{% static 'images/matrix.png' %}" alt="Matrix Computer Education">
+    </a>
+
+    <div class="nav-user">
+      <div class="user-meta">
+        <div class="user-name">{{ request.user.get_full_name|default:request.user.username }}</div>
+        <div>
+          {% for role in request.user.role_names %}
+            <span class="role-badge">{{ role }}</span>
+          {% empty %}
+            <span class="role-badge">NO ROLE</span>
+          {% endfor %}
+        </div>
+      </div>
+
+      <form method="post" action="{% url 'accounts:logout' %}">
+        {% csrf_token %}
+        <button type="submit" class="btn-logout">Logout</button>
+      </form>
+    </div>
+  </nav>
+
+  <main class="container">
+    <section class="welcome-card">
+      <h1>Welcome, {{ request.user.username }}</h1>
+      <p>Matrix Computer Education • Staff Management Information System (Computer & English Classes)</p>
+    </section>
+    {% if request.user.is_manager and att_today %}
+  <section class="welcome-card" style="border-left:4px solid #d32017;">
+    <h2 style="font-size:1.15rem; margin-bottom:10px;">Today's Attendance Overview</h2>
+    <div style="display:flex; gap:18px; flex-wrap:wrap; font-size:0.9rem; margin-bottom:10px;">
+      <span>Marked: <strong>{{ att_today.total_marked }}</strong></span>
+      <span style="color:#065f46;">Present: <strong>{{ att_today.present }}</strong></span>
+      <span style="color:#dc2626;">Absent: <strong>{{ att_today.absent }}</strong></span>
+      <span style="color:#d97706;">Late: <strong>{{ att_today.late }}</strong></span>
+      <span style="color:#7c3aed;">Holiday / Leave: <strong>{{ att_today.holiday_leave }}</strong></span>
+    </div>
+    <p style="font-size:0.85rem;">
+      <a href="{% url 'attendance:unmarked_report' %}" style="color:#d32017; font-weight:700; text-decoration:underline;">
+        Trainers Not Marked Today ({{ att_today.unmarked_trainers|length }}):
+      </a>
+      {% for t in att_today.unmarked_trainers %}
+        <a href="{% url 'attendance:unmarked_report' %}?trainer={{ t.pk }}" class="role-badge" style="background:#d32017; text-decoration:none;">
+          {{ t.get_full_name|default:t.username }}
+        </a>
+      {% empty %}
+        <span style="color:#065f46; font-weight:600;">All active trainers have marked attendance today.</span>
+      {% endfor %}
+    </p>
+  </section>
+  {% endif %}
+<section class="welcome-card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px;">
+  <div>
+    <h2 style="font-size:1.1rem; margin-bottom:4px;">My Duty Attendance (Today)</h2>
+    <p style="font-size:0.86rem; color:#4b5563;">
+      Completed Hours Today: <strong>{{ my_punch.total_display }}</strong>
+      {% if my_punch.open_session %}
+        &bull; <span class="badge badge-active">Checked In since {{ my_punch.open_session.in_time|time:"h:i A" }}</span>
+      {% else %}
+        &bull; <span class="badge badge-inactive">Currently Checked Out</span>
+      {% endif %}
+    </p>
+    {% if my_punch.sessions %}
+      <div style="font-size:0.8rem; color:#4b5563; margin-top:4px;">
+        Sessions:
+        {% for s in my_punch.sessions %}
+          <span>#{{ forloop.counter }} ({{ s.in_time|time:"h:i A" }} &ndash; {{ s.out_time|time:"h:i A"|default:"Now" }})</span>{% if not forloop.last %}, {% endif %}
+        {% endfor %}
+      </div>
+    {% endif %}
+  </div>
+
+  <form method="post" action="{% url 'attendance:staff_punch' %}" style="display:flex; gap:8px; align-items:center;">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{% url 'dashboard' %}">
+    {% if not my_punch.open_session %}
+      <select name="center" class="form-control" style="width:auto;">
+        <option value="">Select Center (Optional)</option>
+        {% for c in my_punch.centers %}
+          <option value="{{ c.pk }}">{{ c.name }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn btn-primary">Check In</button>
+    {% else %}
+      <button type="submit" class="btn btn-dark">Check Out</button>
+    {% endif %}
+  </form>
+</section>
+    {% if exam_stats %}
+  <section class="welcome-card" style="border-left:4px solid #111;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+      <h2 style="font-size:1.15rem; margin:0;">Exams &amp; Certificates Overview</h2>
+      <a href="{% url 'exams:exam_list' %}" class="btn btn-dark btn-sm">Open Exam Register</a>
+    </div>
+    <div style="display:flex; gap:18px; flex-wrap:wrap; font-size:0.9rem; margin-bottom:10px;">
+      <span>Given This Week: <strong>{{ exam_stats.given_week }}</strong></span>
+      <span>This Month: <strong>{{ exam_stats.given_month }}</strong></span>
+      <span>This Year: <strong>{{ exam_stats.given_year }}</strong></span>
+      <a href="{% url 'exams:exam_list' %}?status=PENDING" style="color:#d32017; font-weight:700; text-decoration:underline;">
+        Pending Exams (Registered, Not Given): {{ exam_stats.pending_count }}
+      </a>
+    </div>
+    <div style="font-size:0.85rem; color:#4b5563;">
+      Exam Fees (&#8377;250):
+      <strong style="color:#065f46;">Collected: &#8377;{{ exam_stats.fee_collected }}</strong> &bull;
+      <strong style="color:#d32017;">Pending: &#8377;{{ exam_stats.fee_pending }}</strong>
+    </div>
+  </section>
+{% endif %}
+{% if course_alerts %}
+  <section class="welcome-card" style="border-left:4px solid #059669;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+      <h2 style="font-size:1.15rem; margin:0;">Course Duration &amp; Batch Alerts</h2>
+      <a href="{% url 'students:course_tracker' %}" class="btn btn-dark btn-sm">Open Course Tracker</a>
+    </div>
+    <div style="display:flex; gap:18px; flex-wrap:wrap; font-size:0.9rem;">
+      <a href="{% url 'students:course_tracker' %}?status=PENDING" style="font-weight:700; color:#111;">Pending Start: {{ course_alerts.pending_start }}</a>
+      <a href="{% url 'students:course_tracker' %}?status=ON_HOLD" style="font-weight:700; color:#7c3aed;">On Hold (Holiday): {{ course_alerts.on_hold }}</a>
+      <a href="{% url 'students:course_tracker' %}?status=OVERDUE" style="font-weight:700; color:#d32017;">Overdue Courses: {{ course_alerts.overdue }}</a>
+      {% if request.user.is_manager or request.user.is_course_manager %}
+        <a href="{% url 'students:extension_list' %}" style="font-weight:700; color:#d97706;">Extension Approvals: {{ course_alerts.ext_requests }}</a>
+      {% endif %}
+    </div>
+  </section>
+{% endif %}
+    <section class="grid">
+      {% if request.user.is_manager %}
+        <div class="card">
+          <h3>Centers & Logistics</h3>
+          <p>Manage branches, PC counts, repair tracking, and 1-hour batch schedules.</p>
+          <span class="status-tag">Next Module</span>
+        </div>
+      {% endif %}
+
+      {% if request.user.is_manager or request.user.is_course_manager %}
+        <div class="card">
+          <h3>Courses & Fees</h3>
+          <p>Create Computer and English courses with base fee structures.</p>
+          <span class="status-tag">Coming Soon</span>
+        </div>
+      {% endif %}
+
+      {% if request.user.is_manager or request.user.is_counsellor or request.user.is_telecaller %}
+        <div class="card">
+          <h3>Enquiries & Intake</h3>
+          <p>Track your assigned leads, follow-ups, and student admissions.</p>
+          <span class="status-tag">Coming Soon</span>
+        </div>
+      {% endif %}
+
+      {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_trainer %}
+        <div class="card">
+          <h3>Batches & Attendance</h3>
+          <p>View 1-hour batch rosters, student assignments, and daily attendance.</p>
+          <span class="status-tag">Coming Soon</span>
+        </div>
+      {% endif %}
+
+      {% if request.user.is_manager or request.user.is_exam_manager %}
+        <div class="card">
+          <h3>Exams & Certificates</h3>
+          <p>Enter theory/practical marks and generate student certificates.</p>
+          <span class="status-tag">Coming Soon</span>
+        </div>
+      {% endif %}
+
+      {% if request.user.is_manager %}
+        <div class="card">
+          <h3>Fee Change Requests</h3>
+          <p>Review and approve Counsellor requests to modify locked student fees.</p>
+          <span class="status-tag">Pending Setup</span>
+        </div>
+      {% endif %}
+    </section>
+  </main>
+
+</body>
+</html>

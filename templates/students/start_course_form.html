@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Start Pending Course{% endblock %}
+
+{% block content %}
+<div class="card form-card">
+  <h2 style="margin-bottom:6px;">Start Pending Course</h2>
+  <p style="font-size:0.86rem; color:#4b5563; margin-bottom:18px;">
+    Student: <strong>{{ object.student.name }}</strong> &bull; Course: <strong>{{ object.course.name }} ({{ object.duration_days }} working days)</strong>
+  </p>
+  <form method="post">
+    {% csrf_token %}
+    {% for field in form %}
+      <div class="form-group">
+        <label class="form-label">{{ field.label }}</label>
+        {{ field }}
+        <div class="field-error">{{ field.errors|striptags }}</div>
+      </div>
+    {% endfor %}
+    <div class="action-bar">
+      <button type="submit" class="btn btn-primary">Start Course Now</button>
+      <a href="{% url 'students:course_tracker' %}" class="btn btn-outline">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block title %}Course Progress Tracker{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Student Course Progress &amp; Deadlines</h1>
+    <p class="page-subtitle">Track Pending, Ongoing, On-Hold (Holiday), Overdue, and Completed courses (Sundays excluded).</p>
+  </div>
+  <div class="action-bar">
+    {% if request.user.is_manager or request.user.is_course_manager %}
+      <a href="{% url 'students:extension_list' %}" class="btn btn-dark">
+        Extension Approvals {% if pending_ext_count %}({{ pending_ext_count }}){% endif %}
+      </a>
+    {% endif %}
+    <a href="{% url 'students:student_list' %}" class="btn btn-outline">All Students</a>
+  </div>
+</div>
+
+<!-- Filters -->
+<form method="get" class="filter-bar" style="align-items:flex-end;">
+  <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Search student name or mobile...">
+  <select name="status" class="form-control">
+    <option value="">All Statuses</option>
+    <option value="PENDING" {% if selected_status == 'PENDING' %}selected{% endif %}>Pending (Not Started)</option>
+    <option value="ACTIVE" {% if selected_status == 'ACTIVE' %}selected{% endif %}>Ongoing</option>
+    <option value="OVERDUE" {% if selected_status == 'OVERDUE' %}selected{% endif %}>Overdue</option>
+    <option value="ON_HOLD" {% if selected_status == 'ON_HOLD' %}selected{% endif %}>On Hold (Holiday)</option>
+    <option value="COMPLETED" {% if selected_status == 'COMPLETED' %}selected{% endif %}>Completed</option>
+  </select>
+  <select name="course" class="form-control">
+    <option value="">All Courses</option>
+    {% for c in courses %}
+      <option value="{{ c.pk }}" {% if selected_course == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit" class="btn btn-primary">Filter</button>
+  <a href="{% url 'students:course_tracker' %}" class="btn btn-outline">Reset</a>
+</form>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Student</th>
+        <th>Course &amp; Batch</th>
+        <th>Duration (Working Days)</th>
+        <th>Start &rarr; Expected End</th>
+        <th>Status / Deadline</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for sc in enrollments %}
+        <tr style="{% if sc.is_overdue %}background:#fff5f5;{% endif %}">
+          <td>
+            <a href="{% url 'students:student_detail' sc.student.pk %}" style="font-weight:700; color:#111; text-decoration:none;">
+              {{ sc.student.name }}
+            </a><br>
+            <small style="color:#4b5563;">{{ sc.student.short_id }} &bull; {{ sc.student.mobile_no }}</small>
+          </td>
+          <td style="font-size:0.84rem;">
+            <span class="badge badge-cat">{{ sc.course.code }}</span> <strong>{{ sc.course.name }}</strong><br>
+            <small style="color:#4b5563;">
+              {% if sc.center %}{{ sc.center.name }}{% else %}Center TBD{% endif %} &bull;
+              {% if sc.batch %}{{ sc.batch.name }}{% else %}Batch TBD{% endif %} &bull;
+              Trainer: {{ sc.trainer.username|default:"TBD" }}
+            </small>
+          </td>
+          <td style="font-size:0.84rem;">
+            <strong>{{ sc.total_working_days }} days</strong><br>
+            <small style="color:#4b5563;">
+              Base: {{ sc.duration_days }}d
+              {% if sc.holiday_extended_days %} + {{ sc.holiday_extended_days }}d Hol{% endif %}
+              {% if sc.approved_extended_days %} + {{ sc.approved_extended_days }}d Ext{% endif %}
+            </small>
+          </td>
+          <td style="font-size:0.84rem;">
+            {% if sc.start_date %}
+              Start: {{ sc.start_date|date:"d M Y" }}<br>
+              End: <strong>{{ sc.expected_end_date|date:"d M Y" }}</strong>
+            {% else %}
+              <span style="color:#6b7280;">Not started yet</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if sc.status == 'PENDING' %}
+              <span class="badge badge-center">Pending Start</span>
+            {% elif sc.status == 'ON_HOLD' %}
+              <span class="badge" style="background:#f5f3ff; color:#5b21b6;">On Hold (Holiday)</span>
+            {% elif sc.status == 'COMPLETED' %}
+              <span class="badge badge-active">Completed ({{ sc.completion_date|date:"d M Y" }})</span>
+            {% elif sc.is_overdue %}
+              <span class="badge badge-inactive">OVERDUE</span>
+            {% else %}
+              <span class="badge badge-active">Ongoing</span>
+              {% if sc.working_days_delta is not None %}
+                <br><small style="color:#065f46; font-weight:600;">{{ sc.working_days_delta }} working day(s) left</small>
+              {% endif %}
+            {% endif %}
+          </td>
+          <td>
+            <div style="display:flex; gap:5px; flex-wrap:wrap;">
+              {% if sc.status == 'PENDING' %}
+                {% if request.user.is_manager or request.user.is_batch_manager %}
+                  <a href="{% url 'students:start_course' sc.pk %}" class="btn btn-primary btn-sm">Start Course</a>
+                {% endif %}
+              {% elif sc.status == 'ON_HOLD' %}
+                <form method="post" action="{% url 'students:resume_course' sc.pk %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                  <button type="submit" class="btn btn-primary btn-sm">Resume Course</button>
+                </form>
+              {% elif sc.status == 'ACTIVE' %}
+                <a href="{% url 'students:request_extension' sc.pk %}" class="btn btn-outline btn-sm">+ Extend Days</a>
+                {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_course_manager %}
+                  <a href="{% url 'students:enrollment_update' sc.pk %}" class="btn btn-dark btn-sm">Edit / Complete</a>
+                {% endif %}
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6">No course enrollments found for this filter.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

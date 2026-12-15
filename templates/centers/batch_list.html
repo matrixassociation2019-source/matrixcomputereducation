@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Batches{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Batch Time Slots</h1>
+    <p class="page-subtitle">Global slots shared across all centers and center-specific batches.</p>
+  </div>
+  {% if request.user.is_manager or request.user.is_batch_manager %}
+    <a href="{% url 'centers:batch_create' %}" class="btn btn-primary">+ New Batch Slot</a>
+  {% endif %}
+</div>
+
+<div class="filter-bar">
+  <input type="text" id="batch-search" class="form-control" placeholder="Search batch name or center...">
+  <select id="batch-scope-filter" class="form-control">
+    <option value="all">All Scopes (Global + Center)</option>
+    <option value="global">Global Slots Only</option>
+    <option value="center">Center-Specific Only</option>
+  </select>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Batch Name</th>
+        <th>Scope / Center</th>
+        <th>Category</th>
+        <th>Timing</th>
+        <th>Duration</th>
+        <th>Status</th>
+        {% if request.user.is_manager or request.user.is_batch_manager %}
+          <th>Actions</th>
+        {% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for batch in batches %}
+        <tr class="batch-row"
+            data-search="{{ batch.name }} {{ batch.center.name|default:'Global' }} {{ batch.category.name|default:'All' }}"
+            data-scope="{% if batch.is_global %}global{% else %}center{% endif %}"
+            data-category="{{ batch.category.name|default:'all'|lower }}">
+          <td><strong>{{ batch.name }}</strong></td>
+          <td>
+            {% if batch.is_global %}
+              <span class="badge badge-global">Global (All Centers)</span>
+            {% else %}
+              <span class="badge badge-center">{{ batch.center.name }}</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if batch.category %}
+              <span class="badge badge-cat">{{ batch.category.name }}</span>
+            {% else %}
+              All Categories
+            {% endif %}
+          </td>
+          <td>{{ batch.start_time|time:"h:i A" }} – {{ batch.end_time|time:"h:i A" }}</td>
+          <td><strong>{{ batch.duration_display }}</strong></td>
+          <td>
+            <span class="badge {% if batch.is_active %}badge-active{% else %}badge-inactive{% endif %}">
+              {% if batch.is_active %}Active{% else %}Inactive{% endif %}
+            </span>
+          </td>
+          {% if request.user.is_manager or request.user.is_batch_manager %}
+            <td>
+              <a href="{% url 'centers:batch_update' batch.pk %}" class="btn btn-outline btn-sm">Edit</a>
+              {% if request.user.is_manager %}
+                <a href="{% url 'centers:batch_delete' batch.pk %}" class="btn btn-danger btn-sm">Delete</a>
+              {% endif %}
+            </td>
+          {% endif %}
+        </tr>
+      {% empty %}
+        <tr><td colspan="7">No batches created yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

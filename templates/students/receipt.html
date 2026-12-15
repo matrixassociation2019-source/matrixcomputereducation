@@ -1,0 +1,45 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Receipt {{ installment.receipt_no }} | Matrix Computer Education</title>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 30px; color: #111; }
+    .receipt-box { max-width: 680px; margin: 0 auto; border: 2px solid #111; padding: 28px; border-radius: 8px; }
+    .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #d32017; padding-bottom: 14px; margin-bottom: 20px; }
+    .header img { height: 48px; }
+    .row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px dashed #ccc; font-size: 0.95rem; }
+    .total { font-size: 1.2rem; font-weight: 700; color: #d32017; margin-top: 14px; }
+    .print-btn { margin-top: 20px; padding: 10px 18px; background: #d32017; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; }
+    @media print { .print-btn { display: none; } }
+  </style>
+</head>
+<body>
+  <div class="receipt-box">
+    <div class="header">
+      <img src="{% static 'images/matrix.png' %}" alt="Matrix Computer Education">
+      <div style="text-align:right;">
+        <h2 style="margin:0;">FEE RECEIPT</h2>
+        <div><strong>{{ installment.receipt_no }}</strong></div>
+        <small>Date: {{ installment.payment_date|date:"d M Y" }}</small>
+      </div>
+    </div>
+
+    <div class="row"><span>Student Name:</span><strong>{{ installment.student.name }} ({{ installment.student.short_id }})</strong></div>
+    <div class="row"><span>Mobile:</span><span>{{ installment.student.mobile_no }}</span></div>
+    <div class="row"><span>Installment No:</span><span>#{{ installment.installment_no }}</span></div>
+    <div class="row"><span>Payment Mode:</span><span>{{ installment.get_payment_mode_display }}</span></div>
+    <div class="row"><span>Remarks:</span><span>{{ installment.remarks|default:"—" }}</span></div>
+    <div class="row total"><span>Amount Paid:</span><span>₹{{ installment.amount }}</span></div>
+    <div class="row"><span>Remaining Fee Balance:</span><strong>₹{{ installment.student.remaining_fee }}</strong></div>
+
+    <div style="margin-top:36px; display:flex; justify-content:space-between; font-size:0.85rem;">
+      <span>Collected By: {{ installment.collected_by.username|default:"Staff" }}</span>
+      <span>Authorized Signature</span>
+    </div>
+
+    <button class="print-btn" onclick="window.print()">Print / Save PDF</button>
+  </div>
+</body>
+</html>

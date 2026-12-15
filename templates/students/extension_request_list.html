@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Course Extension Approvals{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Course Extension Approval Queue</h1>
+    <p class="page-subtitle">Approve or reject extra working days requested for student courses.</p>
+  </div>
+  <a href="{% url 'students:course_tracker' %}" class="btn btn-outline">&larr; Course Tracker</a>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Student &amp; Course</th>
+        <th>Requested By</th>
+        <th>Extra Working Days</th>
+        <th>Reason</th>
+        <th>Status</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for req in requests %}
+        <tr>
+          <td>
+            <strong>{{ req.student_course.student.name }}</strong><br>
+            <span class="badge badge-cat">{{ req.student_course.course.code }}</span> {{ req.student_course.course.name }}
+          </td>
+          <td>{{ req.requested_by.username }}</td>
+          <td><strong style="color:#d32017;">+{{ req.extra_days }} working days</strong></td>
+          <td>{{ req.reason }}</td>
+          <td>
+            <span class="badge {% if req.status == 'APPROVED' %}badge-active{% elif req.status == 'REJECTED' %}badge-inactive{% else %}badge-center{% endif %}">
+              {{ req.get_status_display }}
+            </span>
+          </td>
+          <td>
+            {% if req.status == 'PENDING' %}
+              <form method="post" action="{% url 'students:review_extension' req.pk %}" style="display:flex; gap:6px;">
+                {% csrf_token %}
+                <button type="submit" name="action" value="approve" class="btn btn-primary btn-sm">Approve</button>
+                <button type="submit" name="action" value="reject" class="btn btn-outline btn-sm">Reject</button>
+              </form>
+            {% else %}
+              Reviewed by {{ req.reviewed_by.username|default:"—" }}
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6">No extension requests yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

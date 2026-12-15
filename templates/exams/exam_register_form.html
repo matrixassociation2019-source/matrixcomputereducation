@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Register Student for Exam{% endblock %}
+
+{% block content %}
+<div class="card form-card">
+  <h2 style="margin-bottom:6px;">Register Student for Exam</h2>
+  <p style="font-size:0.84rem; color:#4b5563; margin-bottom:16px;">
+    Only students whose <strong>Course Completion Date</strong> is filled appear below. Main fee dues trigger a warning badge but do not block exams.
+  </p>
+
+  <form method="post">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="alert alert-error">{{ form.non_field_errors|striptags }}</div>{% endif %}
+
+    <div class="form-group"><label class="form-label">Eligible Student &amp; Completed Course</label>{{ form.student_course }}</div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Exam Type</label>{{ form.exam_type }}</div>
+      <div class="form-group"><label class="form-label">Scheduled Exam Date</label>{{ form.scheduled_date }}</div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Exam Fee (&#8377;)</label>{{ form.exam_fee }}</div>
+      <div class="form-group"><label class="form-label">Exam Fee Status</label>{{ form.exam_fee_status }}</div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Payment Mode (If Paid Separately)</label>{{ form.exam_fee_mode }}</div>
+      <div class="form-group"><label class="form-label">Remarks</label>{{ form.remarks }}</div>
+    </div>
+
+    <div class="action-bar">
+      <button type="submit" class="btn btn-primary">Register for Exam</button>
+      <a href="{% url 'exams:exam_list' %}" class="btn btn-outline">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

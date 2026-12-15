@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Enquiries & Calling Queue{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Enquiries & Telecalling Queue</h1>
+    <p class="page-subtitle">Track assigned leads, due follow-ups, and calling outcomes.</p>
+  </div>
+  <div class="action-bar">
+    {% if request.user.is_manager or request.user.is_counsellor %}
+      <a href="{% url 'enquiries:bulk_upload' %}" class="btn btn-dark">+ Bulk CSV Upload</a>
+      <a href="{% url 'enquiries:enquiry_create' %}" class="btn btn-primary">+ New Enquiry</a>
+      <a href="{% url 'enquiries:telecaller_report' %}" class="btn btn-outline">Call Report</a>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Queue Tabs -->
+<div class="action-bar" style="margin-bottom:16px;">
+  <button type="button" class="btn btn-primary queue-tab" data-queue="all">
+    All Leads ({{ enquiries|length }})
+  </button>
+  <button type="button" class="btn btn-outline queue-tab" data-queue="due">
+    Due Follow-Ups ({{ due_followups|length }})
+  </button>
+  <button type="button" class="btn btn-outline queue-tab" data-queue="fresh">
+    Fresh Leads ({{ fresh_leads|length }})
+  </button>
+</div>
+
+<!-- Search & Filter Bar -->
+<div class="filter-bar">
+  <input type="text" id="enquiry-search" class="form-control" placeholder="Search name, mobile, counsellor, or telecaller...">
+  <select id="enquiry-status-filter" class="form-control">
+    <option value="all">All Statuses</option>
+    <option value="NEW">New</option>
+    <option value="CALLING">Calling</option>
+    <option value="FOLLOW_UP">Follow-Up Scheduled</option>
+    <option value="VISIT_SCHEDULED">Center Visit Scheduled</option>
+    <option value="CONVERTED">Converted</option>
+    <option value="NOT_INTERESTED">Not Interested</option>
+  </select>
+</div>
+
+<!-- Manager Bulk Reassignment Wrapper -->
+{% if request.user.is_manager %}
+<form method="post" action="{% url 'enquiries:bulk_reassign' %}">
+  {% csrf_token %}
+  <div class="filter-bar" style="background:#fef2f2; border-color:#fecaca; align-items:center;">
+    <strong style="font-size:0.85rem; color:#991b1b;">Manager Reassign Selected:</strong>
+    {{ reassign_form.assigned_counsellor }}
+    {{ reassign_form.assigned_telecaller }}
+    <button type="submit" class="btn btn-primary btn-sm">Reassign Selected</button>
+  </div>
+{% endif %}
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        {% if request.user.is_manager %}
+          <th style="width:36px;"><input type="checkbox" id="select-all-enquiries"></th>
+        {% endif %}
+        <th>Student / Mobile</th>
+        <th>Status & Prob.</th>
+        <th>Assigned Staff</th>
+        <th>Next Follow-Up</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for eq in enquiries %}
+
+        <tr class="enquiry-row"
+            data-search="{{ eq.name }} {{ eq.mobile_no }} {{ eq.assigned_counsellor.username|default:'' }} {{ eq.assigned_telecaller.username|default:'' }}"
+            data-status="{{ eq.status }}"
+            data-due="{% if eq in due_followups %}true{% else %}false{% endif %}"
+            {% if eq in due_followups %}style="background-color:#fff5f5;"{% endif %}>
+          {% if request.user.is_manager %}
+            <td><input type="checkbox" name="enquiry_ids" value="{{ eq.pk }}" class="enquiry-checkbox"></td>
+          {% endif %}
+          <td>
+            <strong>{{ eq.name }}</strong><br>
+            <a href="tel:{{ eq.mobile_no }}" style="color:#d32017; font-size:0.84rem; text-decoration:none; font-weight:600;">
+              {{ eq.mobile_no }}
+            </a>
+          </td>
+          <td>
+            <span class="badge {% if eq.status == 'CONVERTED' %}badge-active{% elif eq.status == 'NOT_INTERESTED' %}badge-inactive{% else %}badge-center{% endif %}">
+              {{ eq.get_status_display }}
+            </span>
+            <span class="badge badge-cat">{{ eq.get_admission_probability_display }}</span>
+          </td>
+          <td style="font-size:0.82rem; color:#4b5563;">
+            <div><strong>C:</strong> {{ eq.assigned_counsellor.username|default:"—" }}</div>
+            <div><strong>T:</strong> {{ eq.assigned_telecaller.username|default:"—" }}</div>
+          </td>
+          <td style="font-size:0.84rem;">
+            {% if eq.next_followup_at %}
+              <strong>{{ eq.next_followup_at|date:"d M, h:i A" }}</strong>
+              {% if eq in due_followups %}
+                <div><span class="badge badge-inactive">DUE NOW</span></div>
+              {% endif %}
+            {% else %}
+              <span style="color:#6b7280;">Not scheduled</span>
+            {% endif %}
+          </td>
+          <td>
+            <a href="{% url 'enquiries:enquiry_detail' eq.pk %}" class="btn btn-dark btn-sm">Log Call / View</a>
+            <a href="{% url 'enquiries:enquiry_update' eq.pk %}" class="btn btn-outline btn-sm">Edit</a>
+            {% if request.user.is_manager %}
+              <a href="{% url 'enquiries:enquiry_delete' eq.pk %}" class="btn btn-danger btn-sm">Delete</a>
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6">No enquiries assigned yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if request.user.is_manager %}
+</form>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+  <script src="{% static 'enquiries/js/enquiries.js' %}"></script>
+{% endblock %}
