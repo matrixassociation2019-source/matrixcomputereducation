@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% block title %}{{ session.title }} | Exam Sheet{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">{{ session.title }}</h1>
+    <p class="page-subtitle">
+      <strong>{{ session.exam_date|date:"D, d M Y" }}</strong> &bull;
+      {{ session.start_time|time:"h:i A" }} &ndash; {{ session.end_time|time:"h:i A" }} &bull;
+      Session Trainer: <strong>{{ session.assigned_trainer.get_full_name|default:session.assigned_trainer.username }}</strong>
+    </p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'exams:session_list' %}" class="btn btn-outline">&larr; All Sessions</a>
+    <a href="{% url 'certificates:certificate_list' %}?session={{ session.pk }}" class="btn btn-outline">Session Certificates</a>
+    <a href="{% url 'exams:exam_register' %}?session={{ session.pk }}" class="btn btn-primary">+ Register Student</a>
+  </div>
+</div>
+
+<form method="post">
+  {% csrf_token %}
+  <div class="table-wrap" style="margin-bottom:16px;">
+    <table>
+      <thead>
+        <tr>
+          <th>Student &amp; Fee Alert</th>
+          <th>Course &amp; Assigned Practical</th>
+          <th>Exam Fee (&#8377;250)</th>
+          <th>Theory (/{{ session.exam_type.max_theory_marks }})</th>
+          <th>Practical (/{{ session.exam_type.max_practical_marks }})</th>
+          <th>Result / Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ex in exams %}
+          <tr>
+            <td>
+              <a href="{% url 'students:student_detail' ex.student_course.student.pk %}" style="font-weight:700; color:#111; text-decoration:none;">
+                {{ ex.student_course.student.name }}
+              </a>
+              <small style="color:#4b5563;">({{ ex.student_course.student.short_id }})</small>
+              {% if ex.main_fee_due > 0 %}
+                <div style="margin-top:4px;">
+                  <span class="badge" style="background:#dc2626; color:#fff;">Main Fee Due: &#8377;{{ ex.main_fee_due }}</span>
+                </div>
+              {% endif %}
+            </td>
+            <td style="font-size:0.84rem; max-width:250px;">
+              <span class="badge badge-cat">{{ ex.student_course.course.code }}</span>
+              <strong>{{ ex.student_course.course.name }}</strong><br>
+              <small style="color:#111;"><strong>Practical:</strong> {{ ex.practical_topic }}</small>
+            </td>
+            <td style="font-size:0.82rem;">
+              <span class="badge {% if ex.exam_fee_status == 'COLLECTED_BY_TRAINER' %}badge-active{% elif ex.exam_fee_status == 'INCLUDED_IN_MAIN' %}badge-center{% else %}badge-inactive{% endif %}">
+                {{ ex.get_exam_fee_status_display }}
+              </span>
+              {% if ex.fee_collected_by %}
+                <br><small style="color:#4b5563;">By: {{ ex.fee_collected_by.get_full_name|default:ex.fee_collected_by.username }}</small>
+              {% endif %}
+            </td>
+
+            <td>
+              {% if can_enter_marks %}
+                <input type="number" name="theory_{{ ex.pk }}" value="{{ ex.theory_marks|default_if_none:'' }}"
+                       min="0" max="{{ ex.exam_type.max_theory_marks }}" class="form-control" style="width:78px;">
+              {% else %}
+                <strong>{{ ex.theory_marks|default:"—" }}</strong>
+              {% endif %}
+            </td>
+
+            <td>
+              {% if can_enter_marks %}
+                <input type="number" name="practical_{{ ex.pk }}" value="{{ ex.practical_marks|default_if_none:'' }}"
+                       min="0" max="{{ ex.exam_type.max_practical_marks }}" class="form-control" style="width:78px;">
+              {% else %}
+                <strong>{{ ex.practical_marks|default:"—" }}</strong>
+              {% endif %}
+            </td>
+
+            <td style="font-size:0.84rem;">
+              {% if can_enter_marks %}
+                <select name="status_{{ ex.pk }}" class="form-control" style="min-width:130px; margin-bottom:4px;">
+                  {% for val, label in ex.Status.choices %}
+                    <option value="{{ val }}" {% if ex.status == val %}selected{% endif %}>{{ label }}</option>
+                  {% endfor %}
+                </select>
+              {% else %}
+                <span class="badge badge-center">{{ ex.get_status_display }}</span>
+              {% endif %}
+
+              {% if ex.total_marks is not None %}
+                <div>
+                  <strong>{{ ex.total_marks }}/100</strong>
+                  <span class="badge {% if ex.is_passed %}badge-active{% else %}badge-inactive{% endif %}">{{ ex.grade }}</span>
+                </div>
+              {% endif %}
+              {% if ex.certificate %}
+                <div style="margin-top:3px;">
+                  <span class="badge badge-global">Cert: {{ ex.certificate.get_status_display }}</span>
+                </div>
+              {% endif %}
+            </td>
+
+            <td>
+              <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                {% if request.user.is_manager or request.user.is_exam_manager %}
+                  <a href="{% url 'exams:evaluate_exam' ex.pk %}" class="btn btn-dark btn-sm">Review / Edit</a>
+                  <a href="{% url 'exams:exam_delete' ex.pk %}" class="btn btn-danger btn-sm">Delete</a>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7">No students registered for this exam session yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if can_enter_marks and exams %}
+    <div class="action-bar">
+      <button type="submit" class="btn btn-primary">Save All Marks &amp; Auto-Queue Certificates</button>
+    </div>
+  {% endif %}
+</form>
+{% endblock %}

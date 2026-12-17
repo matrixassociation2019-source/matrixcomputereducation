@@ -1,30 +1,51 @@
 from decimal import Decimal
+from django.apps import apps
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.utils import timezone
+from centers.models import Center
 from students.models import StudentCourse
+from django.db.models.signals import post_save
+from django.dispatch import receiver
+from courses.models import Course
 
 
 class ExamType(models.Model):
-    """Configurable exam types (e.g., Final Course Exam, Module Test, Re-Exam)."""
+    """Auto-created 1-to-1 for every Course (default: 30T + 70P = 100, ₹250 fee, Grants Certificate)."""
+    course = models.OneToOneField(
+        Course,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="exam_type",
+    )
     name = models.CharField(max_length=100, unique=True)
-    code = models.CharField(max_length=20, unique=True, help_text="e.g., FINAL, MOD1, REEXAM")
+    code = models.CharField(max_length=20, unique=True)
     max_theory_marks = models.PositiveSmallIntegerField(default=30)
     max_practical_marks = models.PositiveSmallIntegerField(default=70)
     passing_marks = models.PositiveSmallIntegerField(default=40)
     default_exam_fee = models.DecimalField(
         max_digits=8, decimal_places=2, default=Decimal("250.00"), validators=[MinValueValidator(0)]
     )
-    grants_certificate = models.BooleanField(
-        default=True,
-        help_text="Only passed exams with this enabled can generate a final Certificate.",
-    )
+    grants_certificate = models.BooleanField(default=True)
     is_active = models.BooleanField(default=True)
 
     class Meta:
         ordering = ["name"]
+
+    @classmethod
+    def get_for_course(cls, course: Course):
+        """Returns the course's default ExamType, creating it automatically if missing."""
+        exam_type, _ = cls.objects.get_or_create(
+            course=course,
+            defaults={
+                "name": course.name[:100],
+                "code": course.code[:20],
+            },
+        )
+        return exam_type
 
     def clean(self):
         if (self.max_theory_marks or 0) + (self.max_practical_marks or 0) != 100:
@@ -36,16 +57,76 @@ class ExamType(models.Model):
         return f"{self.name} ({self.max_theory_marks}T + {self.max_practical_marks}P)"
 
 
-class StudentExam(models.Model):
+@receiver(post_save, sender=Course)
+def sync_course_exam_type(sender, instance, created, **kwargs):
+    """Automatically creates/syncs an ExamType whenever a Course is created or renamed."""
+    exam_type, was_created = ExamType.objects.get_or_create(
+        course=instance,
+        defaults={
+            "name": instance.name[:100],
+            "code": instance.code[:20],
+            "is_active": instance.is_active,
+        },
+    )
+    if not was_created:
+        new_name = instance.name[:100]
+        new_code = instance.code[:20]
+        if exam_type.name != new_name or exam_type.code != new_code or exam_type.is_active != instance.is_active:
+            exam_type.name = new_name
+            exam_type.code = new_code
+            exam_type.is_active = instance.is_active
+            exam_type.save(update_fields=["name", "code", "is_active"])
+
+
+class ExamSession(models.Model):
+    """Scheduled exam slot (e.g., Saturday 6:00 PM - 9:00 PM) with one assigned trainer."""
     class Status(models.TextChoices):
-        PENDING = "PENDING", "Pending (Registered)"
+        SCHEDULED = "SCHEDULED", "Scheduled (Open)"
+        COMPLETED = "COMPLETED", "Completed"
+        CANCELLED = "CANCELLED", "Cancelled"
+
+    title = models.CharField(max_length=120, help_text="e.g., Saturday Evening Computer Exam")
+    exam_date = models.DateField(db_index=True)
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    assigned_trainer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="assigned_exam_sessions",
+        help_text="Trainer conducting this session (can enter marks for all registered students).",
+    )
+    center = models.ForeignKey(
+        Center, on_delete=models.SET_NULL, null=True, blank=True, related_name="exam_sessions"
+    )
+    status = models.CharField(max_length=15, choices=Status.choices, default=Status.SCHEDULED, db_index=True)
+    remarks = models.CharField(max_length=255, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="exam_sessions_created"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-exam_date", "-start_time"]
+
+    def clean(self):
+        if self.start_time and self.end_time and self.end_time <= self.start_time:
+            raise ValidationError("End time must be after start time.")
+
+    def __str__(self):
+        return f"{self.title} — {self.exam_date.strftime('%d %b %Y')} ({self.start_time.strftime('%I:%M %p')}–{self.end_time.strftime('%I:%M %p')})"
+
+
+class StudentExam(models.Model):
+    """Student registration inside an ExamSession with Practical Topic, ₹250 Fee Ledger, and 100-Mark Grading."""
+    class Status(models.TextChoices):
+        REGISTERED = "REGISTERED", "Registered (Pending Exam)"
         COMPLETED = "COMPLETED", "Completed"
         ABSENT = "ABSENT", "Absent"
         CANCELLED = "CANCELLED", "Cancelled"
 
     class FeeStatus(models.TextChoices):
-        PENDING = "PENDING", "Pending (To Pay Exam Manager)"
-        PAID_SEPARATELY = "PAID_SEPARATELY", "Paid to Exam Manager"
+        PENDING = "PENDING", "Pending (₹250 Due)"
+        COLLECTED_BY_TRAINER = "COLLECTED_BY_TRAINER", "Collected by Trainer"
         INCLUDED_IN_MAIN = "INCLUDED_IN_MAIN", "Included in Main Fee"
 
     class PaymentMode(models.TextChoices):
@@ -54,82 +135,79 @@ class StudentExam(models.Model):
         CARD = "CARD", "Card"
         BANK_TRANSFER = "BANK_TRANSFER", "Bank Transfer"
 
-    student_course = models.ForeignKey(
-        StudentCourse,
-        on_delete=models.CASCADE,
-        related_name="exams",
-    )
+    session = models.ForeignKey(ExamSession, on_delete=models.CASCADE, related_name="student_exams")
+    student_course = models.ForeignKey(StudentCourse, on_delete=models.CASCADE, related_name="exams")
     exam_type = models.ForeignKey(
         ExamType,
         on_delete=models.PROTECT,
+        null=True,
+        blank=True,
         related_name="student_exams",
     )
+    # Assigned by trainer at registration time
+    practical_topic = models.CharField(
+        max_length=255,
+        help_text="Practical task/project assigned to the student for this exam.",
+    )
 
-    # Scheduling & Status
     registered_date = models.DateField(default=timezone.localdate)
-    scheduled_date = models.DateField(null=True, blank=True)
-    exam_date = models.DateField(null=True, blank=True, db_index=True)
-    status = models.CharField(max_length=15, choices=Status.choices, default=Status.PENDING, db_index=True)
+    status = models.CharField(max_length=15, choices=Status.choices, default=Status.REGISTERED, db_index=True)
 
-    # 100-Mark Evaluation (30 Theory by Trainer + 70 Practical by Exam Manager)
+    # Evaluation (30 Theory + 70 Practical = 100)
     theory_marks = models.PositiveSmallIntegerField(null=True, blank=True)
     practical_marks = models.PositiveSmallIntegerField(null=True, blank=True)
     total_marks = models.PositiveSmallIntegerField(null=True, blank=True, editable=False)
     grade = models.CharField(max_length=10, blank=True, editable=False)
     is_passed = models.BooleanField(default=False, editable=False)
 
-    theory_entered_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="theory_marks_entered",
+    marks_entered_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="exam_marks_entered"
     )
     evaluated_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="exams_evaluated",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="exams_evaluated"
     )
 
-    # Separate Exam Fee Ledger (Default ₹250)
+    # ₹250 Exam Fee Ledger (Collected by Trainer -> Settled with Manager)
     exam_fee = models.DecimalField(
         max_digits=8, decimal_places=2, default=Decimal("250.00"), validators=[MinValueValidator(0)]
     )
-    exam_fee_status = models.CharField(max_length=20, choices=FeeStatus.choices, default=FeeStatus.PENDING)
+    exam_fee_status = models.CharField(max_length=25, choices=FeeStatus.choices, default=FeeStatus.PENDING, db_index=True)
     exam_fee_mode = models.CharField(max_length=20, choices=PaymentMode.choices, blank=True)
-    exam_fee_paid_date = models.DateField(null=True, blank=True)
-    exam_fee_receipt_no = models.CharField(max_length=30, blank=True, editable=False)
-    exam_fee_collected_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="exam_fees_collected",
+    fee_collected_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="exam_fees_collected"
     )
+    fee_collected_date = models.DateField(null=True, blank=True, db_index=True)
+    fee_receipt_no = models.CharField(max_length=30, blank=True, editable=False)
 
     remarks = models.CharField(max_length=255, blank=True)
     registered_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        related_name="exams_registered",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="exams_registered"
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["-registered_date", "-created_at"]
+        ordering = ["-session__exam_date", "student_course__student__name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["session", "student_course"],
+                name="unique_student_course_per_exam_session",
+            )
+        ]
+
+    @property
+    def main_fee_due(self) -> Decimal:
+        return self.student_course.student.remaining_fee
 
     def clean(self):
         if self.student_course_id and not self.student_course.completion_date:
-            raise ValidationError("Course completion date must be filled before taking or registering an exam.")
-        if self.exam_type_id:
-            if self.theory_marks is not None and self.theory_marks > self.exam_type.max_theory_marks:
-                raise ValidationError(f"Theory marks cannot exceed {self.exam_type.max_theory_marks}.")
-            if self.practical_marks is not None and self.practical_marks > self.exam_type.max_practical_marks:
-                raise ValidationError(f"Practical marks cannot exceed {self.exam_type.max_practical_marks}.")
+            raise ValidationError("Course completion date must be filled before registering for an exam.")
+        et = self.exam_type or (ExamType.get_for_course(self.student_course.course) if self.student_course_id else None)
+        if et:
+            if self.theory_marks is not None and self.theory_marks > et.max_theory_marks:
+                raise ValidationError(f"Theory marks cannot exceed {et.max_theory_marks}.")
+            if self.practical_marks is not None and self.practical_marks > et.max_practical_marks:
+                raise ValidationError(f"Practical marks cannot exceed {et.max_practical_marks}.")
 
     def _compute_grade(self, total: int) -> tuple[str, bool]:
         if total < self.exam_type.passing_marks:
@@ -143,23 +221,30 @@ class StudentExam(models.Model):
         return "C", True
 
     def save(self, *args, **kwargs):
-        # Generate receipt number when separate exam fee is marked paid
-        if self.exam_fee_status == self.FeeStatus.PAID_SEPARATELY:
-            if not self.exam_fee_paid_date:
-                self.exam_fee_paid_date = timezone.localdate()
-            if not self.exam_fee_receipt_no:
-                year = timezone.localdate().year
-                seq = StudentExam.objects.exclude(exam_fee_receipt_no="").count() + 1
-                self.exam_fee_receipt_no = f"MCE-EXM-{year}-{seq:05d}"
+        if self.student_course_id and not self.exam_type_id:
+            self.exam_type = ExamType.get_for_course(self.student_course.course)
+        # Auto-apply pre-paid main fee flag
+        if self.student_course_id and self.student_course.exam_fee_included:
+            self.exam_fee_status = self.FeeStatus.INCLUDED_IN_MAIN
+            self.fee_collected_by = None
+            self.fee_collected_date = None
+            self.exam_fee_mode = ""
 
-        # Calculate total, grade, and pass/fail once both marks exist
+        # Generate receipt number when collected by trainer
+        if self.exam_fee_status == self.FeeStatus.COLLECTED_BY_TRAINER:
+            if not self.fee_collected_date:
+                self.fee_collected_date = timezone.localdate()
+            if not self.fee_receipt_no:
+                year = timezone.localdate().year
+                seq = StudentExam.objects.exclude(fee_receipt_no="").count() + 1
+                self.fee_receipt_no = f"MCE-EXM-{year}-{seq:05d}"
+
+        # Compute total & grade once both marks are entered
         if self.theory_marks is not None and self.practical_marks is not None:
             self.total_marks = self.theory_marks + self.practical_marks
             self.grade, self.is_passed = self._compute_grade(self.total_marks)
-            if self.status == self.Status.PENDING:
+            if self.status == self.Status.REGISTERED:
                 self.status = self.Status.COMPLETED
-            if not self.exam_date:
-                self.exam_date = timezone.localdate()
         else:
             self.total_marks = None
             self.grade = ""
@@ -167,53 +252,46 @@ class StudentExam(models.Model):
 
         super().save(*args, **kwargs)
 
-    @property
-    def main_fee_due(self) -> Decimal:
-        return self.student_course.student.remaining_fee
-
-    @property
-    def can_generate_certificate(self) -> bool:
-        return (
+        # Auto-create Certificate record in the separate `certificates` app on pass
+        if (
             self.status == self.Status.COMPLETED
             and self.is_passed
-            and self.exam_type.grants_certificate
-            and not hasattr(self, "certificate")
-        )
+            and self.session.exam_type.grants_certificate
+        ):
+            Certificate = apps.get_model("certificates", "Certificate")
+            Certificate.objects.get_or_create(student_exam=self)
+
+        if (
+                self.status == self.Status.COMPLETED
+                and self.is_passed
+                and self.exam_type
+                and self.exam_type.grants_certificate
+        ):
+            Certificate = apps.get_model("certificates", "Certificate")
+            Certificate.objects.get_or_create(student_exam=self)
 
     def __str__(self):
-        return f"{self.student_course.student.name} - {self.student_course.course.code} ({self.exam_type.code})"
+        return f"{self.student_course.student.name} - {self.student_course.course.code} ({self.session.exam_date})"
 
 
-class Certificate(models.Model):
-    class Status(models.TextChoices):
-        GENERATED = "GENERATED", "Generated"
-        PRINTED = "PRINTED", "Printed"
-        HANDED_OVER = "HANDED_OVER", "Handed Over to Student"
-
-    student_exam = models.OneToOneField(
-        StudentExam,
-        on_delete=models.CASCADE,
-        related_name="certificate",
+class TrainerFeeHandover(models.Model):
+    """Records ₹250 exam fee cash/UPI handed over from a Trainer to the Manager."""
+    trainer = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="exam_fee_handovers"
     )
-    certificate_no = models.CharField(max_length=35, unique=True, editable=False)
-    issue_date = models.DateField(default=timezone.localdate)
-    status = models.CharField(max_length=15, choices=Status.choices, default=Status.GENERATED)
-    handover_date = models.DateField(null=True, blank=True)
-    issued_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    amount = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal("1.00"))])
+    handover_date = models.DateField(default=timezone.localdate, db_index=True)
+    payment_mode = models.CharField(
+        max_length=20, choices=StudentExam.PaymentMode.choices, default=StudentExam.PaymentMode.CASH
+    )
+    received_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="exam_fee_handovers_received"
+    )
     remarks = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["-issue_date", "-created_at"]
-
-    def save(self, *args, **kwargs):
-        if not self.certificate_no:
-            year = timezone.localdate().year
-            seq = Certificate.objects.count() + 1
-            self.certificate_no = f"MCE-CERT-{year}-{seq:05d}"
-        if self.status == self.Status.HANDED_OVER and not self.handover_date:
-            self.handover_date = timezone.localdate()
-        super().save(*args, **kwargs)
+        ordering = ["-handover_date", "-created_at"]
 
     def __str__(self):
-        return f"{self.certificate_no} | {self.student_exam.student_course.student.name}"
+        return f"{self.trainer.username} -> ₹{self.amount} ({self.handover_date})"

@@ -136,6 +136,11 @@ class StudentCourse(models.Model):
     expected_end_date = models.DateField(null=True, blank=True, db_index=True)
     completion_date = models.DateField(null=True, blank=True)
 
+    exam_fee_included = models.BooleanField(
+        default=False,
+        help_text="Check if the ₹250 exam fee is already included in the main course fee.",
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -184,6 +189,11 @@ class StudentCourse(models.Model):
             self.completion_date = timezone.localdate()
 
         super().save(*args, **kwargs)
+
+        if self.exam_fee_included:
+            self.exams.filter(exam_fee_status="PENDING").update(
+                exam_fee_status="INCLUDED_IN_MAIN"
+            )
 
     def __str__(self):
         return f"{self.student.name} - {self.course.code} ({self.get_status_display()})"

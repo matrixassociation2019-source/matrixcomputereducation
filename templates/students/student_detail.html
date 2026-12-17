@@ -68,6 +68,13 @@
               {% if e.center %}{{ e.center.name }}{% else %}Center TBD{% endif %} &bull;
               {% if e.batch %}{{ e.batch.name }} ({{ e.batch.start_time|time:"h:i A" }}){% else %}Batch TBD{% endif %}<br>
               Trainer: <strong>{% if e.trainer %}{{ e.trainer.get_full_name|default:e.trainer.username }}{% else %}Unassigned{% endif %}</strong>
+              <div style="margin-top:5px;">
+              {% if e.exam_fee_included %}
+                <span class="badge badge-active">Exam Fee Included in Main Fee</span>
+              {% else %}
+                <span class="badge badge-center">Exam Fee Separate (&#8377;250)</span>
+              {% endif %}
+            </div>
             </small>
           </td>
 
@@ -210,8 +217,15 @@
 
 <!-- Exams & Certificates -->
 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
-  <h3 style="margin:0;">Exams &amp; Certificates</h3>
-  {% if request.user.is_manager or request.user.is_exam_manager %}
+  <div>
+    <h3 style="margin:0;">Exams &amp; Certificates</h3>
+    <div style="margin-top:4px; display:flex; gap:6px; flex-wrap:wrap;">
+      <span class="badge badge-active">Certificates Given: {{ cert_summary.given }}</span>
+      {% if cert_summary.in_classroom %}<span class="badge badge-center">Available in Classroom: {{ cert_summary.in_classroom }}</span>{% endif %}
+      {% if cert_summary.in_progress %}<span class="badge badge-inactive">In Design / Pending: {{ cert_summary.in_progress }}</span>{% endif %}
+    </div>
+  </div>
+  {% if request.user.is_manager or request.user.is_exam_manager or request.user.is_trainer %}
     <a href="{% url 'exams:exam_register' %}" class="btn btn-primary btn-sm">+ Register for Exam</a>
   {% endif %}
 </div>
@@ -220,87 +234,58 @@
   <table>
     <thead>
       <tr>
-        <th>Course &amp; Exam</th>
-        <th>Exam Date</th>
-        <th>Marks (T:30 + P:70)</th>
-        <th>Result / Status</th>
-        <th>Exam Fee</th>
-        <th>Certificate &amp; Actions</th>
+        <th>Course &amp; Exam Session</th>
+        <th>Practical Topic</th>
+        <th>Marks &amp; Grade</th>
+        <th>Exam Fee (&#8377;250)</th>
+        <th>Certificate Status</th>
       </tr>
     </thead>
     <tbody>
       {% for ex in student_exams %}
         <tr>
-          <td>
+          <td style="font-size:0.84rem;">
             <span class="badge badge-cat">{{ ex.student_course.course.code }}</span>
-            <strong>{{ ex.exam_type.name }}</strong>
+            <strong>{{ ex.session.title }}</strong><br>
+            <small style="color:#4b5563;">
+              {{ ex.session.exam_date|date:"d M Y" }} ({{ ex.session.start_time|time:"h:i A" }}&ndash;{{ ex.session.end_time|time:"h:i A" }})
+            </small>
           </td>
+          <td style="font-size:0.84rem;">{{ ex.practical_topic }}</td>
           <td style="font-size:0.84rem;">
-            {% if ex.exam_date %}
-              {{ ex.exam_date|date:"d M Y" }}
-            {% elif ex.scheduled_date %}
-              <small style="color:#4b5563;">Scheduled:</small><br>{{ ex.scheduled_date|date:"d M Y" }}
-            {% else %}
-              —
-            {% endif %}
-          </td>
-          <td style="font-size:0.84rem;">
-            T: <strong>{{ ex.theory_marks|default:"—" }}</strong>/{{ ex.exam_type.max_theory_marks }}
-            &nbsp;|&nbsp;
-            P: <strong>{{ ex.practical_marks|default:"—" }}</strong>/{{ ex.exam_type.max_practical_marks }}
+            T: <strong>{{ ex.theory_marks|default:"—" }}</strong>/{{ ex.session.exam_type.max_theory_marks }} |
+            P: <strong>{{ ex.practical_marks|default:"—" }}</strong>/{{ ex.session.exam_type.max_practical_marks }}
             {% if ex.total_marks is not None %}
-              <br>Total: <strong>{{ ex.total_marks }}/100</strong>
-            {% endif %}
-          </td>
-          <td>
-            {% if ex.total_marks is not None %}
-              <span class="badge {% if ex.is_passed %}badge-active{% else %}badge-inactive{% endif %}">
-                {{ ex.grade }} ({% if ex.is_passed %}Pass{% else %}Fail{% endif %})
-              </span>
+              <br><strong>{{ ex.total_marks }}/100</strong>
+              <span class="badge {% if ex.is_passed %}badge-active{% else %}badge-inactive{% endif %}">{{ ex.grade }}</span>
             {% else %}
-              <span class="badge {% if ex.status == 'PENDING' %}badge-center{% else %}badge-inactive{% endif %}">
-                {{ ex.get_status_display }}
-              </span>
+              <br><span class="badge badge-center">{{ ex.get_status_display }}</span>
             {% endif %}
           </td>
           <td style="font-size:0.82rem;">
-            <strong>&#8377;{{ ex.exam_fee }}</strong><br>
-            <span class="badge {% if ex.exam_fee_status == 'PAID_SEPARATELY' %}badge-active{% elif ex.exam_fee_status == 'PENDING' %}badge-inactive{% else %}badge-center{% endif %}">
+            <span class="badge {% if ex.exam_fee_status == 'COLLECTED_BY_TRAINER' %}badge-active{% elif ex.exam_fee_status == 'INCLUDED_IN_MAIN' %}badge-center{% else %}badge-inactive{% endif %}">
               {{ ex.get_exam_fee_status_display }}
             </span>
+            {% if ex.fee_collected_by %}
+              <br><small>By: {{ ex.fee_collected_by.get_full_name|default:ex.fee_collected_by.username }}</small>
+            {% endif %}
           </td>
-          <td>
-            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-              {% if ex.certificate %}
-                <span class="badge badge-global">{{ ex.certificate.certificate_no }}</span>
-                <a href="{% url 'exams:certificate_print' ex.certificate.pk %}" target="_blank" class="btn btn-primary btn-sm">
-                  Download / Print Cert
-                </a>
-                <small style="color:#4b5563;">({{ ex.certificate.get_status_display }})</small>
-              {% elif ex.can_generate_certificate and request.user.is_manager or ex.can_generate_certificate and request.user.is_exam_manager %}
-                <form method="post" action="{% url 'exams:generate_certificate' ex.pk %}">
-                  {% csrf_token %}
-                  <button type="submit" class="btn btn-primary btn-sm">Generate Cert</button>
-                </form>
-              {% endif %}
-
-              {% if request.user.is_manager or request.user.is_exam_manager %}
-                <a href="{% url 'exams:evaluate_exam' ex.pk %}" class="btn btn-outline btn-sm">Marks / Fee</a>
-              {% elif request.user.is_trainer and ex.student_course.trainer_id == request.user.pk %}
-                <a href="{% url 'exams:enter_theory' ex.pk %}" class="btn btn-outline btn-sm">Theory Marks</a>
-              {% endif %}
-            </div>
-          </td>
-        </tr>
-      {% empty %}
-        <tr>
-          <td colspan="6">
-            No exams recorded for this student yet.
-            {% if request.user.is_manager or request.user.is_exam_manager %}
-              Fill the course completion date first to register them.
+          <td style="font-size:0.82rem;">
+            {% if ex.certificate %}
+              <span class="badge {% if ex.certificate.status == 'GIVEN' %}badge-active{% elif ex.certificate.status == 'PRINTED' %}badge-center{% elif ex.certificate.status == 'CREATED' %}badge-cat{% else %}badge-inactive{% endif %}">
+                {{ ex.certificate.get_status_display }}
+              </span>
+              {% if ex.certificate.given_date %}<br><small>Given: {{ ex.certificate.given_date|date:"d M Y" }}</small>{% endif %}
+              <div style="margin-top:4px;">
+                <a href="{% url 'certificates:certificate_print' ex.certificate.pk %}" target="_blank" class="btn btn-outline btn-sm">Print Cert</a>
+              </div>
+            {% else %}
+              <span style="color:#6b7280;">Not Issued</span>
             {% endif %}
           </td>
         </tr>
+      {% empty %}
+        <tr><td colspan="5">No exams registered for this student yet.</td></tr>
       {% endfor %}
     </tbody>
   </table>

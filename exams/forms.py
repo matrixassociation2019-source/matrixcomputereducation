@@ -1,6 +1,8 @@
 from django import forms
+from accounts.models import RoleChoices, User
+from centers.models import Center
 from students.models import StudentCourse
-from .models import Certificate, ExamType, StudentExam
+from .models import ExamSession, ExamType, StudentExam, TrainerFeeHandover
 
 
 class ExamTypeForm(forms.ModelForm):
@@ -26,108 +28,149 @@ class ExamTypeForm(forms.ModelForm):
         }
 
 
+class ExamSessionForm(forms.ModelForm):
+    class Meta:
+        model = ExamSession
+        fields = ["title", "exam_date", "start_time", "end_time", "assigned_trainer", "center", "status", "remarks"]
+        widgets = {
+            "title": forms.TextInput(attrs={"class": "form-control", "placeholder": "e.g., Saturday Evening Exam"}),
+            "exam_type": forms.Select(attrs={"class": "form-control"}),
+            "exam_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+            "start_time": forms.TimeInput(attrs={"class": "form-control", "type": "time"}),
+            "end_time": forms.TimeInput(attrs={"class": "form-control", "type": "time"}),
+            "assigned_trainer": forms.Select(attrs={"class": "form-control"}),
+            "center": forms.Select(attrs={"class": "form-control"}),
+            "status": forms.Select(attrs={"class": "form-control"}),
+            "remarks": forms.TextInput(attrs={"class": "form-control", "placeholder": "Room / batch instructions..."}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["center"].queryset = Center.objects.filter(is_active=True)
+        self.fields["assigned_trainer"].queryset = User.objects.filter(
+            groups__name__in=[RoleChoices.TRAINER, RoleChoices.EXAM_MANAGER, RoleChoices.MANAGER],
+            is_active=True,
+        ).distinct().order_by("first_name", "username")
+
+
 class StudentExamRegistrationForm(forms.ModelForm):
-    """Only lists StudentCourses whose completion_date is filled."""
+    """Used by Trainers, Exam Managers, and Managers to register completed students + assign practical + collect ₹250."""
     class Meta:
         model = StudentExam
         fields = [
+            "session",
             "student_course",
-            "exam_type",
-            "scheduled_date",
+            "practical_topic",
             "exam_fee",
             "exam_fee_status",
             "exam_fee_mode",
+            "fee_collected_by",
             "remarks",
         ]
         widgets = {
+            "session": forms.Select(attrs={"class": "form-control"}),
             "student_course": forms.Select(attrs={"class": "form-control"}),
-            "exam_type": forms.Select(attrs={"class": "form-control"}),
-            "scheduled_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+            "practical_topic": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., Tally GST Billing + Balance Sheet / Excel Dashboard"}
+            ),
             "exam_fee": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "0"}),
             "exam_fee_status": forms.Select(attrs={"class": "form-control"}),
             "exam_fee_mode": forms.Select(attrs={"class": "form-control"}),
+            "fee_collected_by": forms.Select(attrs={"class": "form-control"}),
             "remarks": forms.TextInput(attrs={"class": "form-control", "placeholder": "Optional note..."}),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["student_course"].queryset = (
+        self.fields["session"].queryset = ExamSession.objects.filter(
+            status=ExamSession.Status.SCHEDULED
+        ).select_related("assigned_trainer")
+
+        sc_qs = (
             StudentCourse.objects.filter(completion_date__isnull=False)
-            .select_related("student", "course", "center")
+            .select_related("student", "course", "trainer")
             .order_by("-completion_date", "student__name")
         )
+        # Trainers register their own completed students
+        if user and user.is_trainer and not (user.is_manager or user.is_exam_manager):
+            sc_qs = sc_qs.filter(trainer=user)
+            self.fields["fee_collected_by"].queryset = User.objects.filter(pk=user.pk)
+            self.fields["fee_collected_by"].initial = user
+        else:
+            self.fields["fee_collected_by"].queryset = User.objects.filter(
+                groups__name__in=[RoleChoices.TRAINER, RoleChoices.EXAM_MANAGER, RoleChoices.MANAGER],
+                is_active=True,
+            ).distinct().order_by("first_name", "username")
+
+        self.fields["student_course"].queryset = sc_qs
         self.fields["student_course"].label_from_instance = (
             lambda obj: (
                 f"{obj.student.name} ({obj.student.short_id}) — {obj.course.code} "
-                f"[Completed: {obj.completion_date.strftime('%d %b %Y')}]"
+                f"[Done: {obj.completion_date.strftime('%d %b %Y')}]"
+                + (" [Exam Fee Pre-Paid in Main Fee]" if obj.exam_fee_included else " [₹250 Separate]")
                 + (f" ⚠ Main Fee Due: ₹{obj.student.remaining_fee}" if obj.student.remaining_fee > 0 else "")
             )
         )
-        self.fields["exam_type"].queryset = ExamType.objects.filter(is_active=True)
 
 
-class TrainerTheoryMarksForm(forms.ModelForm):
-    """Trainers enter Theory marks (0–30) only."""
-    class Meta:
-        model = StudentExam
-        fields = ["theory_marks", "remarks"]
-        widgets = {
-            "theory_marks": forms.NumberInput(attrs={"class": "form-control", "min": "0", "max": "30"}),
-            "remarks": forms.TextInput(attrs={"class": "form-control", "placeholder": "Theory remark..."}),
-        }
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        if self.instance and self.instance.exam_type_id:
-            max_t = self.instance.exam_type.max_theory_marks
-            self.fields["theory_marks"].widget.attrs["max"] = str(max_t)
-            self.fields["theory_marks"].label = f"Theory Marks (Out of {max_t})"
-
-
-class ExamManagerEvaluationForm(forms.ModelForm):
-    """Exam Manager & Manager review/edit Theory marks, set Practical marks (0–70), and manage ₹250 Exam Fee."""
+class ExamManagerEvaluateForm(forms.ModelForm):
+    """Full review/edit form for Exam Manager & Manager."""
     class Meta:
         model = StudentExam
         fields = [
-            "scheduled_date",
-            "exam_date",
+            "session",
+            "practical_topic",
             "status",
             "theory_marks",
             "practical_marks",
             "exam_fee",
             "exam_fee_status",
             "exam_fee_mode",
+            "fee_collected_by",
             "remarks",
         ]
         widgets = {
-            "scheduled_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
-            "exam_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+            "session": forms.Select(attrs={"class": "form-control"}),
+            "practical_topic": forms.TextInput(attrs={"class": "form-control"}),
             "status": forms.Select(attrs={"class": "form-control"}),
             "theory_marks": forms.NumberInput(attrs={"class": "form-control", "min": "0", "max": "30"}),
             "practical_marks": forms.NumberInput(attrs={"class": "form-control", "min": "0", "max": "70"}),
             "exam_fee": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "0"}),
             "exam_fee_status": forms.Select(attrs={"class": "form-control"}),
             "exam_fee_mode": forms.Select(attrs={"class": "form-control"}),
+            "fee_collected_by": forms.Select(attrs={"class": "form-control"}),
             "remarks": forms.TextInput(attrs={"class": "form-control"}),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["fee_collected_by"].queryset = User.objects.filter(
+            groups__name__in=[RoleChoices.TRAINER, RoleChoices.EXAM_MANAGER, RoleChoices.MANAGER],
+            is_active=True,
+        ).distinct().order_by("first_name", "username")
         if self.instance and self.instance.exam_type_id:
-            max_t = self.instance.exam_type.max_theory_marks
-            max_p = self.instance.exam_type.max_practical_marks
-            self.fields["theory_marks"].widget.attrs["max"] = str(max_t)
-            self.fields["practical_marks"].widget.attrs["max"] = str(max_p)
-            self.fields["theory_marks"].label = f"Theory Marks (Out of {max_t})"
-            self.fields["practical_marks"].label = f"Practical Marks (Out of {max_p})"
+            et = self.instance.exam_type
+            self.fields["theory_marks"].widget.attrs["max"] = str(et.max_theory_marks)
+            self.fields["practical_marks"].widget.attrs["max"] = str(et.max_practical_marks)
+            self.fields["theory_marks"].label = f"Theory Marks (Out of {et.max_theory_marks})"
+            self.fields["practical_marks"].label = f"Practical Marks (Out of {et.max_practical_marks})"
 
 
-class CertificateStatusForm(forms.ModelForm):
+class TrainerFeeHandoverForm(forms.ModelForm):
     class Meta:
-        model = Certificate
-        fields = ["status", "handover_date", "remarks"]
+        model = TrainerFeeHandover
+        fields = ["trainer", "amount", "handover_date", "payment_mode", "remarks"]
         widgets = {
-            "status": forms.Select(attrs={"class": "form-control"}),
+            "trainer": forms.Select(attrs={"class": "form-control"}),
+            "amount": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "1"}),
             "handover_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
-            "remarks": forms.TextInput(attrs={"class": "form-control", "placeholder": "Collected by self / parent..."}),
+            "payment_mode": forms.Select(attrs={"class": "form-control"}),
+            "remarks": forms.TextInput(attrs={"class": "form-control", "placeholder": "e.g., Saturday batch exam cash"}),
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["trainer"].queryset = User.objects.filter(
+            groups__name__in=[RoleChoices.TRAINER, RoleChoices.EXAM_MANAGER, RoleChoices.MANAGER],
+            is_active=True,
+        ).distinct().order_by("first_name", "username")

@@ -255,13 +255,13 @@
   <section class="welcome-card" style="border-left:4px solid #111;">
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
       <h2 style="font-size:1.15rem; margin:0;">Exams &amp; Certificates Overview</h2>
-      <a href="{% url 'exams:exam_list' %}" class="btn btn-dark btn-sm">Open Exam Register</a>
+      <a href="{% url 'exams:session_list' %}" class="btn btn-dark btn-sm">Open Exam Register</a>
     </div>
     <div style="display:flex; gap:18px; flex-wrap:wrap; font-size:0.9rem; margin-bottom:10px;">
       <span>Given This Week: <strong>{{ exam_stats.given_week }}</strong></span>
       <span>This Month: <strong>{{ exam_stats.given_month }}</strong></span>
       <span>This Year: <strong>{{ exam_stats.given_year }}</strong></span>
-      <a href="{% url 'exams:exam_list' %}?status=PENDING" style="color:#d32017; font-weight:700; text-decoration:underline;">
+      <a href="{% url 'exams:session_list' %}?status=PENDING" style="color:#d32017; font-weight:700; text-decoration:underline;">
         Pending Exams (Registered, Not Given): {{ exam_stats.pending_count }}
       </a>
     </div>
@@ -288,7 +288,26 @@
     </div>
   </section>
 {% endif %}
-    <section class="grid">
+
+{% if finance_alerts %}
+  <section class="welcome-card" style="border-left:4px solid #d32017;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <div>
+        <h2 style="font-size:1.15rem; margin-bottom:4px;">Manager Finance &amp; Overdue Alerts</h2>
+        <p style="font-size:0.9rem; margin:0;">
+          Overdue Installments: <strong style="color:#d32017;">{{ finance_alerts.overdue_count }}</strong>
+          &bull; Overdue Amount: <strong style="color:#d32017;">&#8377;{{ finance_alerts.overdue_amount|floatformat:2 }}</strong>
+        </p>
+      </div>
+      <div class="action-bar">
+        <a href="{% url 'students:report_overdue' %}" class="btn btn-primary btn-sm">View Overdue Report</a>
+        <a href="{% url 'students:report_finance' %}" class="btn btn-dark btn-sm">Financial Summary</a>
+      </div>
+    </div>
+  </section>
+{% endif %}
+
+<section class="grid">
       {% if request.user.is_manager %}
         <div class="card">
           <h3>Centers & Logistics</h3>

@@ -1,0 +1,189 @@
+{% extends "base.html" %}
+{% block title %}Certificates Tracker{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Certificates Pipeline (Session-Wise)</h1>
+    <p class="page-subtitle">Pending Creation &rarr; Created (Graphic) &rarr; Printed (Available in Classroom) &rarr; Given to Student.</p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'exams:session_list' %}" class="btn btn-outline">Exam Sessions</a>
+  </div>
+</div>
+
+<!-- Clickable Status Cards -->
+<div class="card-grid" style="margin-bottom:20px;">
+  <a href="?status=NOT_CREATED" class="card" style="text-decoration:none; color:inherit; border-top:4px solid #6b7280;">
+    <small style="color:#4b5563;">Pending Creation</small>
+    <h2 style="margin-top:4px;">{{ counts.not_created }}</h2>
+  </a>
+  <a href="?status=CREATED" class="card" style="text-decoration:none; color:inherit; border-top:4px solid #2563eb;">
+    <small style="color:#1d4ed8;">Created (Graphic)</small>
+    <h2 style="margin-top:4px;">{{ counts.created }}</h2>
+  </a>
+  <a href="?status=PRINTED" class="card" style="text-decoration:none; color:inherit; border-top:4px solid #d97706;">
+    <small style="color:#92400e;">Printed (In Classroom)</small>
+    <h2 style="margin-top:4px;">{{ counts.printed }}</h2>
+  </a>
+  <a href="?status=REMAINING" class="card" style="text-decoration:none; color:inherit; border-top:4px solid #d32017;">
+    <small style="color:#d32017; font-weight:700;">Remaining to Collect</small>
+    <h2 style="margin-top:4px; color:#d32017;">{{ counts.remaining }}</h2>
+  </a>
+  <a href="?status=GIVEN" class="card" style="text-decoration:none; color:inherit; border-top:4px solid #059669;">
+    <small style="color:#065f46;">Given to Student</small>
+    <h2 style="margin-top:4px; color:#065f46;">{{ counts.given }}</h2>
+  </a>
+</div>
+
+<!-- Filters -->
+<form method="get" class="filter-bar" style="align-items:flex-end;">
+  <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Search student, mobile, cert no...">
+  <select name="status" class="form-control">
+    <option value="">All Statuses</option>
+    <option value="REMAINING" {% if selected_status == 'REMAINING' %}selected{% endif %}>All Remaining (Not Given Yet)</option>
+    <option value="NOT_CREATED" {% if selected_status == 'NOT_CREATED' %}selected{% endif %}>Pending Creation</option>
+    <option value="CREATED" {% if selected_status == 'CREATED' %}selected{% endif %}>Created (Graphic)</option>
+    <option value="PRINTED" {% if selected_status == 'PRINTED' %}selected{% endif %}>Printed (In Classroom)</option>
+    <option value="GIVEN" {% if selected_status == 'GIVEN' %}selected{% endif %}>Given to Student</option>
+  </select>
+  <select name="session" class="form-control">
+    <option value="">All Exam Sessions</option>
+    {% for s in sessions %}
+      <option value="{{ s.pk }}" {% if selected_session == s.pk|stringformat:"s" %}selected{% endif %}>
+        {{ s.exam_date|date:"d M Y" }} — {{ s.title }}
+      </option>
+    {% endfor %}
+  </select>
+  <button type="submit" class="btn btn-dark">Filter</button>
+  <a href="{% url 'certificates:certificate_list' %}" class="btn btn-outline">Reset</a>
+</form>
+
+<!-- Session-Wise Groups -->
+{% for grp in session_groups %}
+  <div class="card" style="margin-bottom:22px; padding:0; overflow:hidden;">
+    <!-- Session Header + 1-Click Bulk Action Buttons -->
+    <div style="padding:14px 18px; background:#f9fafb; border-bottom:1px solid #e5e7eb; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <div>
+        <h3 style="margin:0; font-size:1.05rem;">
+          {{ grp.session.title }}
+          <small style="color:#4b5563; font-weight:400;">({{ grp.session.exam_date|date:"D, d M Y" }})</small>
+        </h3>
+        <small style="color:#4b5563;">
+          Total: <strong>{{ grp.certs|length }}</strong> &bull;
+          Pending: {{ grp.not_created_count }} &bull;
+          Created: {{ grp.created_count }} &bull;
+          In Classroom: {{ grp.printed_count }} &bull;
+          Given: {{ grp.given_count }}
+        </small>
+      </div>
+
+      {% if can_manage %}
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          {% if grp.not_created_count > 0 %}
+            <form method="post" action="{% url 'certificates:session_bulk_status' grp.session.pk %}">
+              {% csrf_token %}
+              <input type="hidden" name="target_status" value="CREATED">
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <button type="submit" class="btn btn-dark btn-sm">Mark All Created ({{ grp.not_created_count }})</button>
+            </form>
+          {% endif %}
+
+          {% if grp.not_created_count > 0 or grp.created_count > 0 %}
+            <form method="post" action="{% url 'certificates:session_bulk_status' grp.session.pk %}">
+              {% csrf_token %}
+              <input type="hidden" name="target_status" value="PRINTED">
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <button type="submit" class="btn btn-outline btn-sm">Mark All Printed</button>
+            </form>
+          {% endif %}
+
+          {% if grp.remaining_count > 0 %}
+            <form method="post" action="{% url 'certificates:session_bulk_status' grp.session.pk %}">
+              {% csrf_token %}
+              <input type="hidden" name="target_status" value="GIVEN">
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <button type="submit" class="btn btn-primary btn-sm">Mark All Given ({{ grp.remaining_count }})</button>
+            </form>
+          {% endif %}
+        </div>
+      {% endif %}
+    </div>
+
+    <!-- Individual Student Rows -->
+    <div class="table-wrap" style="border:none; border-radius:0;">
+      <table>
+        <thead>
+          <tr>
+            <th>Cert No</th>
+            <th>Student</th>
+            <th>Course &amp; Score</th>
+            <th>Status &amp; Dates</th>
+            <th>Individual Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for cert in grp.certs %}
+            <tr>
+              <td><span class="badge badge-global">{{ cert.certificate_no }}</span></td>
+              <td>
+                <a href="{% url 'students:student_detail' cert.student_exam.student_course.student.pk %}" style="font-weight:700; color:#111; text-decoration:none;">
+                  {{ cert.student_exam.student_course.student.name }}
+                </a>
+                <small style="color:#4b5563;">({{ cert.student_exam.student_course.student.short_id }})</small>
+                {% if cert.student_exam.main_fee_due > 0 %}
+                  <br><span class="badge" style="background:#dc2626; color:#fff;">Main Fee Due: &#8377;{{ cert.student_exam.main_fee_due }}</span>
+                {% endif %}
+              </td>
+              <td style="font-size:0.84rem;">
+                <span class="badge badge-cat">{{ cert.student_exam.student_course.course.code }}</span>
+                {{ cert.student_exam.student_course.course.name }}<br>
+                <small><strong>{{ cert.student_exam.total_marks }}/100</strong> ({{ cert.student_exam.grade }})</small>
+              </td>
+              <td style="font-size:0.82rem;">
+                <span class="badge {% if cert.status == 'GIVEN' %}badge-active{% elif cert.status == 'PRINTED' %}badge-center{% elif cert.status == 'CREATED' %}badge-cat{% else %}badge-inactive{% endif %}">
+                  {{ cert.get_status_display }}
+                </span>
+                {% if cert.given_date %}<br><small>Given: {{ cert.given_date|date:"d M Y" }}</small>{% elif cert.printed_date %}<br><small>Printed: {{ cert.printed_date|date:"d M Y" }}</small>{% elif cert.created_in_graphic_date %}<br><small>Created: {{ cert.created_in_graphic_date|date:"d M Y" }}</small>{% endif %}
+                {% if cert.collected_by_note %}<br><small style="color:#4b5563;">Note: {{ cert.collected_by_note }}</small>{% endif %}
+              </td>
+              <td>
+                <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                  {% if can_manage %}
+                    {% if cert.status == 'NOT_CREATED' %}
+                      <form method="post" action="{% url 'certificates:quick_status' cert.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="target_status" value="CREATED">
+                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                        <button type="submit" class="btn btn-dark btn-sm">Mark Created</button>
+                      </form>
+                    {% elif cert.status == 'CREATED' %}
+                      <form method="post" action="{% url 'certificates:quick_status' cert.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="target_status" value="PRINTED">
+                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                        <button type="submit" class="btn btn-dark btn-sm">Mark Printed</button>
+                      </form>
+                    {% elif cert.status == 'PRINTED' %}
+                      <form method="post" action="{% url 'certificates:quick_status' cert.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="target_status" value="GIVEN">
+                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                        <button type="submit" class="btn btn-primary btn-sm">Mark Given</button>
+                      </form>
+                    {% endif %}
+                    <a href="{% url 'certificates:certificate_edit' cert.pk %}?next={{ request.get_full_path|urlencode }}" class="btn btn-outline btn-sm">Edit</a>
+                  {% endif %}
+                  <a href="{% url 'certificates:certificate_print' cert.pk %}" target="_blank" class="btn btn-outline btn-sm">Print / PDF</a>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{% empty %}
+  <div class="card"><p style="margin:0;">No certificates found for this filter. Certificates appear here automatically as soon as students pass an exam.</p></div>
+{% endfor %}
+{% endblock %}

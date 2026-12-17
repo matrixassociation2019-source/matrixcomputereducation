@@ -75,6 +75,21 @@ class StudentDetailView(OwnRecordsQuerysetMixin, DetailView):
         context["enrollments"] = self.object.enrollments.select_related(
             "course", "center", "batch", "trainer"
         ).prefetch_related("extension_requests")
+
+        student_exams = list(
+            StudentExam.objects.filter(student_course__student=self.object)
+            .select_related("exam_type", "student_course__course", "fee_collected_by", "certificate")
+            .order_by("-exam_date", "-created_at")
+        )
+        context["student_exams"] = student_exams
+        context["cert_summary"] = {
+            "given": sum(1 for ex in student_exams if hasattr(ex, "certificate") and ex.certificate.status == "GIVEN"),
+            "in_classroom": sum(
+                1 for ex in student_exams if hasattr(ex, "certificate") and ex.certificate.status == "PRINTED"),
+            "in_progress": sum(1 for ex in student_exams if
+                               hasattr(ex, "certificate") and ex.certificate.status in ("NOT_CREATED", "CREATED")),
+        }
+
         try:
             year = int(self.request.GET.get("year")) if self.request.GET.get("year") else None
             month = int(self.request.GET.get("month")) if self.request.GET.get("month") else None

@@ -3,32 +3,32 @@
 
 {% block content %}
 <div class="card form-card">
-  <h2 style="margin-bottom:6px;">Register Student for Exam</h2>
+  <h2 style="margin-bottom:6px;">Register Student for Exam Session</h2>
   <p style="font-size:0.84rem; color:#4b5563; margin-bottom:16px;">
-    Only students whose <strong>Course Completion Date</strong> is filled appear below. Main fee dues trigger a warning badge but do not block exams.
+    Assign the student's <strong>Practical Topic</strong> and record the &#8377;250 exam fee. If the counsellor already marked <em>Exam Fee Included in Main Fee</em>, it auto-applies on save.
   </p>
 
   <form method="post">
     {% csrf_token %}
     {% if form.non_field_errors %}<div class="alert alert-error">{{ form.non_field_errors|striptags }}</div>{% endif %}
 
-    <div class="form-group"><label class="form-label">Eligible Student &amp; Completed Course</label>{{ form.student_course }}</div>
-    <div class="form-row">
-      <div class="form-group"><label class="form-label">Exam Type</label>{{ form.exam_type }}</div>
-      <div class="form-group"><label class="form-label">Scheduled Exam Date</label>{{ form.scheduled_date }}</div>
-    </div>
+    <div class="form-group"><label class="form-label">Exam Session (Date &amp; Timing)</label>{{ form.session }}</div>
+    <div class="form-group"><label class="form-label">Completed Student &amp; Course</label>{{ form.student_course }}</div>
+    <div class="form-group"><label class="form-label">Assigned Practical Topic / Task</label>{{ form.practical_topic }}</div>
+
     <div class="form-row">
       <div class="form-group"><label class="form-label">Exam Fee (&#8377;)</label>{{ form.exam_fee }}</div>
       <div class="form-group"><label class="form-label">Exam Fee Status</label>{{ form.exam_fee_status }}</div>
     </div>
     <div class="form-row">
-      <div class="form-group"><label class="form-label">Payment Mode (If Paid Separately)</label>{{ form.exam_fee_mode }}</div>
-      <div class="form-group"><label class="form-label">Remarks</label>{{ form.remarks }}</div>
+      <div class="form-group"><label class="form-label">Payment Mode (If Collected)</label>{{ form.exam_fee_mode }}</div>
+      <div class="form-group"><label class="form-label">Collected By Trainer</label>{{ form.fee_collected_by }}</div>
     </div>
+    <div class="form-group"><label class="form-label">Remarks</label>{{ form.remarks }}</div>
 
     <div class="action-bar">
-      <button type="submit" class="btn btn-primary">Register for Exam</button>
-      <a href="{% url 'exams:exam_list' %}" class="btn btn-outline">Cancel</a>
+      <button type="submit" class="btn btn-primary">Register &amp; Save</button>
+      <a href="{% url 'exams:session_list' %}" class="btn btn-outline">Cancel</a>
     </div>
   </form>
 </div>

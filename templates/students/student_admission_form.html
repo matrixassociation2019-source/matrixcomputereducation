@@ -71,6 +71,7 @@
             <div class="form-group"><label class="form-label">Start Date</label>{{ cf.start_date }}</div>
             <div class="form-group" style="display:flex; align-items:center; padding-top:20px;">
               <label>{{ cf.DELETE }} Remove row</label>
+              {{ cf.exam_fee_included }} <label>Exam Fee Included in Main Fee</label>
             </div>
           </div>
         </div>
@@ -90,6 +91,7 @@
           <div class="form-group"><label class="form-label">Start Date</label>{{ course_formset.empty_form.start_date }}</div>
           <div class="form-group" style="display:flex; align-items:center; padding-top:20px;">
             <label>{{ course_formset.empty_form.DELETE }} Remove row</label>
+
           </div>
         </div>
       </div>

@@ -9,15 +9,15 @@ from .forms import OTPRequestForm, OTPVerifyResetForm, UsernameLoginForm
 from .models import PasswordResetOTP, User
 from .services import dispatch_password_reset_otp
 from accounts.models import RoleChoices
-from students.models import StudentCourse
 from attendance.models import Attendance, StaffTimeLog
 from attendance.views import format_minutes
 from centers.models import Center
 from datetime import timedelta
 from decimal import Decimal
 from django.db.models import Sum
-from exams.models import StudentExam
-from students.models import CourseExtensionRequest, StudentCourse
+from exams.models import StudentExam, TrainerFeeHandover
+from certificates.models import Certificate
+from students.models import CourseExtensionRequest, StudentCourse,InstallmentSchedule
 
 
 class LoginView(View):
@@ -121,19 +121,30 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             today = timezone.localdate()
             week_start = today - timedelta(days=today.weekday())
             completed_qs = StudentExam.objects.filter(status=StudentExam.Status.COMPLETED)
+            taken_total = StudentExam.objects.filter(
+                exam_fee_status=StudentExam.FeeStatus.COLLECTED_BY_TRAINER
+            ).exclude(status=StudentExam.Status.CANCELLED).aggregate(total=Sum("exam_fee"))["total"] or Decimal("0.00")
+            given_total = TrainerFeeHandover.objects.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
 
             context["exam_stats"] = {
-                "given_week": completed_qs.filter(exam_date__gte=week_start, exam_date__lte=today).count(),
-                "given_month": completed_qs.filter(exam_date__year=today.year, exam_date__month=today.month).count(),
-                "given_year": completed_qs.filter(exam_date__year=today.year).count(),
-                "pending_count": StudentExam.objects.filter(status=StudentExam.Status.PENDING).count(),
-                "fee_collected": StudentExam.objects.filter(
-                    exam_fee_status=StudentExam.FeeStatus.PAID_SEPARATELY
-                ).aggregate(total=Sum("exam_fee"))["total"] or Decimal("0.00"),
-                "fee_pending": StudentExam.objects.filter(
-                    exam_fee_status=StudentExam.FeeStatus.PENDING
-                ).exclude(status=StudentExam.Status.CANCELLED).aggregate(total=Sum("exam_fee"))["total"] or Decimal(
-                    "0.00"),
+                "given_week": completed_qs.filter(session__exam_date__gte=week_start,
+                                                  session__exam_date__lte=today).count(),
+                "given_month": completed_qs.filter(session__exam_date__year=today.year,
+                                                   session__exam_date__month=today.month).count(),
+                "given_year": completed_qs.filter(session__exam_date__year=today.year).count(),
+                "pending_count": StudentExam.objects.filter(status=StudentExam.Status.REGISTERED).count(),
+                "fee_collected": given_total,
+                "fee_pending": taken_total - given_total,
+                "certs_remaining": Certificate.objects.exclude(status=Certificate.Status.GIVEN).count(),
+            }
+        if self.request.user.is_manager:
+            today = timezone.localdate()
+            overdue_qs = InstallmentSchedule.objects.exclude(
+                status__in=["PAID", "CANCELLED"]
+            ).filter(student__status="ACTIVE", due_date__lt=today)
+            context["finance_alerts"] = {
+                "overdue_count": overdue_qs.count(),
+                "overdue_amount": overdue_qs.aggregate(total=Sum("amount"))["total"] or Decimal("0.00"),
             }
         if self.request.user.is_manager:
             today = timezone.localdate()

@@ -77,7 +77,7 @@ class StudentAdmissionForm(forms.ModelForm):
 class StudentCourseForm(forms.ModelForm):
     class Meta:
         model = StudentCourse
-        fields = ["course", "status", "center", "batch", "trainer", "start_date"]
+        fields = ["course", "status", "center", "batch", "trainer", "start_date","exam_fee_included"]
         widgets = {
             "course": forms.Select(attrs={"class": "form-control course-select"}),
             "status": forms.Select(attrs={"class": "form-control"}),
@@ -105,7 +105,7 @@ class StudentCourseBatchForm(forms.ModelForm):
     """Used by Batch Manager & Manager to update Center, Batch, Trainer, Status, or Completion Date."""
     class Meta:
         model = StudentCourse
-        fields = ["center", "batch", "trainer", "status", "start_date", "completion_date"]
+        fields = ["center", "batch", "trainer", "status", "start_date", "completion_date","exam_fee_included"]
         widgets = {
             "center": forms.Select(attrs={"class": "form-control"}),
             "batch": forms.Select(attrs={"class": "form-control"}),

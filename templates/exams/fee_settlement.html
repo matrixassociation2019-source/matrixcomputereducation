@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block title %}Trainer Exam Fee Ledger{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Trainer &rarr; Manager Exam Fee Settlement</h1>
+    <p class="page-subtitle">Track how much &#8377;250 exam fee each trainer collected, handed over to the Manager, and still holds pending.</p>
+  </div>
+  <a href="{% url 'exams:session_list' %}" class="btn btn-outline">&larr; Back to Exam Sessions</a>
+</div>
+
+<!-- Totals -->
+<div class="card-grid" style="margin-bottom:20px;">
+  <div class="card">
+    <small style="color:#4b5563;">Total Taken by Trainer(s)</small>
+    <h2 style="margin-top:4px;">&#8377;{{ totals.taken|floatformat:2 }}</h2>
+  </div>
+  <div class="card">
+    <small style="color:#4b5563;">Total Given to Manager</small>
+    <h2 style="margin-top:4px; color:#065f46;">&#8377;{{ totals.given|floatformat:2 }}</h2>
+  </div>
+  <div class="card" style="border-top:4px solid #d32017;">
+    <small style="color:#4b5563;">Pending Balance with Trainer(s)</small>
+    <h2 style="margin-top:4px; color:#d32017;">&#8377;{{ totals.pending|floatformat:2 }}</h2>
+  </div>
+</div>
+
+<!-- Filter Bar -->
+<form method="get" class="filter-bar" style="align-items:flex-end;">
+  {% if not is_plain_trainer %}
+    <div>
+      <label class="form-label">Trainer</label>
+      <select name="trainer" class="form-control">
+        <option value="">All Trainers</option>
+        {% for t in trainers %}
+          <option value="{{ t.pk }}" {% if selected_trainer == t.pk|stringformat:"s" %}selected{% endif %}>
+            {{ t.get_full_name|default:t.username }}
+          </option>
+        {% endfor %}
+      </select>
+    </div>
+  {% endif %}
+  <div>
+    <label class="form-label">From Date</label>
+    <input type="date" name="start_date" value="{{ start_date }}" class="form-control">
+  </div>
+  <div>
+    <label class="form-label">To Date</label>
+    <input type="date" name="end_date" value="{{ end_date }}" class="form-control">
+  </div>
+  <button type="submit" class="btn btn-dark">Filter</button>
+  <a href="{% url 'exams:fee_settlement' %}" class="btn btn-outline">Reset</a>
+</form>
+
+<!-- Trainer-Wise Summary -->
+<h3 style="margin-bottom:10px;">Trainer-Wise Reconciliation</h3>
+<div class="table-wrap" style="margin-bottom:24px;">
+  <table>
+    <thead>
+      <tr>
+        <th>Trainer</th>
+        <th>Students Collected</th>
+        <th>Total Taken</th>
+        <th>Given to Manager</th>
+        <th>Pending with Trainer</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in trainer_rows %}
+        <tr>
+          <td><strong>{{ r.trainer_name }}</strong></td>
+          <td>{{ r.student_count }}</td>
+          <td>&#8377;{{ r.taken|floatformat:2 }}</td>
+          <td style="color:#065f46;">&#8377;{{ r.given|floatformat:2 }}</td>
+          <td>
+            <strong style="color:{% if r.pending > 0 %}#d32017{% else %}#065f46{% endif %};">
+              &#8377;{{ r.pending|floatformat:2 }}
+            </strong>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5">No trainer exam fee records yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<!-- Manager-Only Handover Form -->
+{% if handover_form %}
+  <div class="card form-card" style="margin-bottom:24px; border-left:4px solid #059669;">
+    <h3 style="margin-bottom:12px;">+ Record Cash / UPI Handover Received from Trainer</h3>
+    <form method="post">
+      {% csrf_token %}
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Trainer</label>{{ handover_form.trainer }}</div>
+        <div class="form-group"><label class="form-label">Amount Received (&#8377;)</label>{{ handover_form.amount }}</div>
+        <div class="form-group"><label class="form-label">Date</label>{{ handover_form.handover_date }}</div>
+        <div class="form-group"><label class="form-label">Mode</label>{{ handover_form.payment_mode }}</div>
+      </div>
+      <div class="form-group"><label class="form-label">Remarks</label>{{ handover_form.remarks }}</div>
+      <button type="submit" class="btn btn-primary">Record Handover</button>
+    </form>
+  </div>
+{% endif %}
+
+<!-- Detail Tables -->
+<div class="card-grid">
+  <div class="table-wrap">
+    <h3 style="padding:12px 14px 4px; font-size:1rem;">Recent Fees Collected by Trainers</h3>
+    <table>
+      <thead><tr><th>Date</th><th>Student</th><th>Trainer</th><th>Amount</th></tr></thead>
+      <tbody>
+        {% for ex in collected_entries %}
+          <tr>
+            <td>{{ ex.fee_collected_date|date:"d M Y" }}</td>
+            <td>{{ ex.student_course.student.name }} ({{ ex.student_course.course.code }})</td>
+            <td>{{ ex.fee_collected_by.get_full_name|default:ex.fee_collected_by.username }}</td>
+            <td><strong>&#8377;{{ ex.exam_fee|floatformat:0 }}</strong> <small>({{ ex.get_exam_fee_mode_display|default:"—" }})</small></td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="4">No collections recorded.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="table-wrap">
+    <h3 style="padding:12px 14px 4px; font-size:1rem;">Manager Handover History</h3>
+    <table>
+      <thead><tr><th>Date</th><th>Trainer</th><th>Amount</th><th>Received By</th></tr></thead>
+      <tbody>
+        {% for h in handovers %}
+          <tr>
+            <td>{{ h.handover_date|date:"d M Y" }}</td>
+            <td><strong>{{ h.trainer.get_full_name|default:h.trainer.username }}</strong></td>
+            <td style="color:#065f46;"><strong>&#8377;{{ h.amount|floatformat:2 }}</strong> ({{ h.get_payment_mode_display }})</td>
+            <td>{% if h.received_by %}{{ h.received_by.username }}{% else %}—{% endif %}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="4">No handovers recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
