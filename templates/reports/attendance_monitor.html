@@ -1,0 +1,332 @@
+{% extends "base.html" %}
+{% block title %}Daily Attendance Monitor{% endblock %}
+
+{% block extra_css %}
+<style>
+  .chart-card { background:#fff; border:1px solid #e5e7eb; border-radius:10px; padding:16px 18px; }
+  .chart-card h3 { font-size:0.96rem; margin:0 0 10px; }
+  .chart-box { position:relative; height:240px; width:100%; }
+  .row-unmarked { background:#fef2f2 !important; }
+  .row-selected { background:#eff6ff !important; outline:2px solid #2563eb; }
+  .trainer-link { font-weight:700; color:#1d4ed8; text-decoration:none; }
+  .trainer-link:hover { text-decoration:underline; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Daily Attendance Monitor &amp; Unmarked Tracker</h1>
+    <p class="page-subtitle">
+      Showing <strong>{{ selected_date|date:"l, d M Y" }}</strong> &bull;
+      {% if is_manager %}Full Institute View (Click any trainer to inspect student records){% else %}My Assigned Students Only{% endif %}
+    </p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'reports:hub' %}" class="btn btn-outline">&larr; Reports Hub</a>
+    <a href="?date={{ today|date:'Y-m-d' }}&center={{ selected_center }}&batch={{ selected_batch }}"
+       class="btn btn-sm {% if selected_date == today %}btn-dark{% else %}btn-outline{% endif %}">Today</a>
+    <a href="?date={{ yesterday|date:'Y-m-d' }}&center={{ selected_center }}&batch={{ selected_batch }}"
+       class="btn btn-sm {% if selected_date == yesterday %}btn-dark{% else %}btn-outline{% endif %}">Yesterday</a>
+    <a href="?date={{ selected_date|date:'Y-m-d' }}&center={{ selected_center }}&batch={{ selected_batch }}&trainer={{ selected_trainer_key }}&st_filter={{ student_status_filter }}{% if only_unmarked %}&only_unmarked=1{% endif %}&export=csv"
+       class="btn btn-primary">
+      Export CSV
+    </a>
+  </div>
+</div>
+
+{% if is_sunday %}
+  <div class="alert" style="background:#fffbeb; border:1px solid #fcd34d; color:#92400e; margin-bottom:18px; padding:12px 16px; border-radius:8px;">
+    <strong>Sunday — Weekly Off:</strong> Regular classes are closed on Sundays, so unmarked counts below are expected.
+  </div>
+{% endif %}
+
+<!-- Filter Bar -->
+<form method="get" class="filter-bar" style="align-items:flex-end;">
+  <div>
+    <label class="form-label">Date</label>
+    <input type="date" name="date" value="{{ selected_date|date:'Y-m-d' }}" class="form-control">
+  </div>
+  <div>
+    <label class="form-label">Center</label>
+    <select name="center" class="form-control">
+      <option value="">All Centers</option>
+      {% for c in centers %}
+        <option value="{{ c.pk }}" {% if selected_center == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="form-label">Batch</label>
+    <select name="batch" class="form-control">
+      <option value="">All Batches</option>
+      {% for b in batches %}
+        <option value="{{ b.pk }}" {% if selected_batch == b.pk|stringformat:"s" %}selected{% endif %}>{{ b.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  {% if is_manager %}
+    <label style="display:flex; align-items:center; gap:6px; font-size:0.86rem; padding-bottom:8px;">
+      <input type="checkbox" name="only_unmarked" value="1" {% if only_unmarked %}checked{% endif %}>
+      Show Only Trainers with Unmarked
+    </label>
+  {% endif %}
+  <button type="submit" class="btn btn-dark">Apply</button>
+  <a href="{% url 'reports:attendance_monitor' %}" class="btn btn-outline">Reset</a>
+</form>
+
+<!-- 7 KPI Summary Cards -->
+<div class="card-grid" style="margin-bottom:22px;">
+  <div class="card" style="border-top:4px solid #374151;">
+    <small style="color:#4b5563;">Total Enrolled in Class</small>
+    <h2 style="margin-top:4px;">{{ kpis.total_enrolled_students }}</h2>
+    <small style="color:#6b7280;">Non-dropped students</small>
+  </div>
+  <div class="card" style="border-top:4px solid #2563eb;">
+    <small style="color:#1d4ed8;">Active Students (Expected)</small>
+    <h2 style="margin-top:4px;">{{ kpis.active_students }}</h2>
+    <small style="color:#6b7280;">{{ kpis.active_enrollments }} active course slot(s)</small>
+  </div>
+  <div class="card" style="border-top:4px solid #059669;">
+    <small style="color:#065f46; font-weight:700;">Came Today (Present)</small>
+    <h2 style="margin-top:4px; color:#065f46;">{{ kpis.came_today }}</h2>
+    <small style="color:#4b5563;">Present: {{ kpis.present_only }} &bull; Late: {{ kpis.late_count }}</small>
+  </div>
+  <div class="card" style="border-top:4px solid #dc2626;">
+    <small style="color:#991b1b;">Absent</small>
+    <h2 style="margin-top:4px; color:#dc2626;">{{ kpis.absent }}</h2>
+  </div>
+  <div class="card" style="border-top:4px solid #d97706;">
+    <small style="color:#92400e;">On Leave</small>
+    <h2 style="margin-top:4px; color:#92400e;">{{ kpis.leave }}</h2>
+  </div>
+  <div class="card" style="border-top:4px solid #7c3aed;">
+    <small style="color:#5b21b6;">Holiday / Vacation</small>
+    <h2 style="margin-top:4px; color:#5b21b6;">{{ kpis.holiday }}</h2>
+  </div>
+  <div class="card" style="border-top:4px solid {% if kpis.unmarked_students > 0 and not is_sunday %}#dc2626{% else %}#059669{% endif %};">
+    <small style="color:{% if kpis.unmarked_students > 0 and not is_sunday %}#dc2626{% else %}#065f46{% endif %}; font-weight:700;">Unmarked Attendance</small>
+    <h2 style="margin-top:4px; color:{% if kpis.unmarked_students > 0 and not is_sunday %}#dc2626{% else %}#065f46{% endif %};">
+      {{ kpis.unmarked_students }}
+    </h2>
+    <small style="color:#4b5563;">{{ kpis.unmarked_enrollments }} course slot(s) unmarked</small>
+  </div>
+</div>
+
+<!-- Interactive Charts -->
+<div class="card-grid" style="margin-bottom:24px;">
+  <div class="chart-card">
+    <h3>Attendance Breakdown ({{ selected_date|date:"d M Y" }})</h3>
+    <div class="chart-box"><canvas id="attDailyChart"></canvas></div>
+  </div>
+  {% if is_manager %}
+    <div class="chart-card">
+      <h3>Trainer Marking Compliance (Marked vs. Unmarked)</h3>
+      <div class="chart-box"><canvas id="attTrainerChart"></canvas></div>
+    </div>
+  {% endif %}
+</div>
+
+<!-- Manager View: Trainer Compliance Table (Click Trainer Name to Open Students) -->
+{% if is_manager %}
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+    <h3 style="margin:0;">
+      Unmarked Attendance by Trainer
+      {% if trainers_with_unmarked_count > 0 and not is_sunday %}
+        <span class="badge badge-inactive">{{ trainers_with_unmarked_count }} Trainer(s) Pending</span>
+      {% else %}
+        <span class="badge badge-active">All Trainers Up to Date</span>
+      {% endif %}
+    </h3>
+    <small style="color:#4b5563;">Click a trainer's name below to view all their students for {{ selected_date|date:"d M Y" }}.</small>
+  </div>
+
+  <div class="table-wrap" style="margin-bottom:26px;">
+    <table>
+      <thead>
+        <tr>
+          <th>Trainer (Click to View Students)</th>
+          <th>Active Assigned</th>
+          <th>Present / Late</th>
+          <th>Absent</th>
+          <th>Leave</th>
+          <th>Holiday</th>
+          <th>Unmarked Count</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in trainer_rows %}
+          <tr class="{% if selected_trainer_key == r.trainer_key %}row-selected{% elif r.unmarked > 0 and not is_sunday %}row-unmarked{% endif %}">
+            <td>
+              <a href="?date={{ selected_date|date:'Y-m-d' }}&center={{ selected_center }}&batch={{ selected_batch }}{% if only_unmarked %}&only_unmarked=1{% endif %}&trainer={{ r.trainer_key }}#trainer-students"
+                 class="trainer-link">
+                {{ r.trainer_name }} &rarr;
+              </a>
+            </td>
+            <td><strong>{{ r.active_count }}</strong></td>
+            <td style="color:#065f46;"><strong>{{ r.present|add:r.late }}</strong>{% if r.late %} <small>({{ r.late }} late)</small>{% endif %}</td>
+            <td style="color:#dc2626;">{{ r.absent }}</td>
+            <td>{{ r.leave }}</td>
+            <td>{{ r.holiday }}</td>
+            <td>
+              {% if r.unmarked > 0 %}
+                <span class="badge badge-inactive">{{ r.unmarked }} Unmarked</span>
+              {% else %}
+                <strong style="color:#065f46;">0</strong>
+              {% endif %}
+            </td>
+            <td>
+              {% if r.unmarked > 0 and not is_sunday %}
+                <span class="badge badge-inactive">Pending</span>
+              {% else %}
+                <span class="badge badge-active">All Marked</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="8">No trainers match this filter.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endif %}
+
+<!-- Drill-Down Student Records Panel (Auto-shown for Trainers, or on Trainer Click for Manager) -->
+{% if selected_trainer_data %}
+  <div id="trainer-students" class="card" style="padding:0; overflow:hidden; border-top:4px solid #2563eb;">
+    <div style="padding:14px 18px; background:#f9fafb; border-bottom:1px solid #e5e7eb; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <div>
+        <h3 style="margin:0; font-size:1.05rem;">
+          Student Attendance Records &mdash; {{ selected_trainer_data.trainer_name }}
+        </h3>
+        <small style="color:#4b5563;">
+          Date: <strong>{{ selected_date|date:"d M Y" }}</strong> &bull;
+          Active: {{ selected_trainer_data.active_count }} &bull;
+          Unmarked: <strong style="color:{% if selected_trainer_data.unmarked > 0 %}#dc2626{% else %}#065f46{% endif %};">{{ selected_trainer_data.unmarked }}</strong>
+        </small>
+      </div>
+
+      <!-- Quick Status Filter Pills -->
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <a href="?date={{ selected_date|date:'Y-m-d' }}&center={{ selected_center }}&batch={{ selected_batch }}&trainer={{ selected_trainer_key }}#trainer-students"
+           class="btn btn-sm {% if not student_status_filter %}btn-dark{% else %}btn-outline{% endif %}">All ({{ selected_trainer_data.records|length }})</a>
+        <a href="?date={{ selected_date|date:'Y-m-d' }}&center={{ selected_center }}&batch={{ selected_batch }}&trainer={{ selected_trainer_key }}&st_filter=UNMARKED#trainer-students"
+           class="btn btn-sm {% if student_status_filter == 'UNMARKED' %}btn-primary{% else %}btn-outline{% endif %}">Unmarked ({{ selected_trainer_data.unmarked }})</a>
+        <a href="?date={{ selected_date|date:'Y-m-d' }}&center={{ selected_center }}&batch={{ selected_batch }}&trainer={{ selected_trainer_key }}&st_filter=CAME#trainer-students"
+           class="btn btn-sm {% if student_status_filter == 'CAME' %}btn-dark{% else %}btn-outline{% endif %}">Present / Late</a>
+        <a href="?date={{ selected_date|date:'Y-m-d' }}&center={{ selected_center }}&batch={{ selected_batch }}&trainer={{ selected_trainer_key }}&st_filter=ABSENT#trainer-students"
+           class="btn btn-sm {% if student_status_filter == 'ABSENT' %}btn-dark{% else %}btn-outline{% endif %}">Absent</a>
+        <a href="?date={{ selected_date|date:'Y-m-d' }}&center={{ selected_center }}&batch={{ selected_batch }}&trainer={{ selected_trainer_key }}&st_filter=LEAVE#trainer-students"
+           class="btn btn-sm {% if student_status_filter == 'LEAVE' %}btn-dark{% else %}btn-outline{% endif %}">Leave</a>
+        <a href="?date={{ selected_date|date:'Y-m-d' }}&center={{ selected_center }}&batch={{ selected_batch }}&trainer={{ selected_trainer_key }}&st_filter=HOLIDAY#trainer-students"
+           class="btn btn-sm {% if student_status_filter == 'HOLIDAY' %}btn-dark{% else %}btn-outline{% endif %}">Holiday</a>
+      </div>
+    </div>
+
+    <div class="table-wrap" style="border:none; border-radius:0;">
+      <table>
+        <thead>
+          <tr>
+            <th>Student</th>
+            <th>Course</th>
+            <th>Center &amp; Batch</th>
+            <th>Status ({{ selected_date|date:"d M" }})</th>
+            <th>Marked By &amp; Remarks</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rec in drilldown_records %}
+            <tr class="{% if rec.status_code == 'UNMARKED' and not is_sunday %}row-unmarked{% endif %}">
+              <td>
+                <a href="{% url 'students:student_detail' rec.student.pk %}" style="font-weight:700; color:#111; text-decoration:none;">
+                  {{ rec.student.name }}
+                </a>
+                <small style="color:#4b5563;">({{ rec.student.short_id }})</small><br>
+                <small style="color:#4b5563;">{{ rec.student.mobile_no }}</small>
+              </td>
+              <td><span class="badge badge-cat">{{ rec.course.code }}</span> {{ rec.course.name }}</td>
+              <td style="font-size:0.84rem;">
+                {{ rec.center_name }} &bull; <strong>{{ rec.batch_name }}</strong>
+                {% if rec.batch_timing %}<br><small style="color:#6b7280;">{{ rec.batch_timing }}</small>{% endif %}
+              </td>
+              <td>
+                {% if rec.status_code == 'UNMARKED' %}
+                  <span class="badge badge-inactive">NOT MARKED</span>
+                {% elif rec.status_code == 'PRESENT' or rec.status_code == 'LATE' %}
+                  <span class="badge badge-active">{{ rec.status_label }}</span>
+                {% elif rec.status_code == 'ABSENT' %}
+                  <span class="badge" style="background:#dc2626; color:#fff;">{{ rec.status_label }}</span>
+                {% else %}
+                  <span class="badge badge-center">{{ rec.status_label }}</span>
+                {% endif %}
+              </td>
+              <td style="font-size:0.82rem;">
+                {{ rec.marked_by }}
+                {% if rec.remarks %}<br><small style="color:#4b5563;">{{ rec.remarks }}</small>{% endif %}
+              </td>
+              <td>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                {% if rec.status_code == 'UNMARKED' %}
+                  <a href="{% url 'attendance:roll_call' %}?date={{ selected_date|date:'Y-m-d' }}&scope={% if is_manager %}all{% else %}my{% endif %}&center={{ rec.student_course.center_id|default:'' }}&batch={{ rec.student_course.batch_id|default:'' }}"
+                     class="btn btn-primary btn-sm">
+                    Mark Now
+                  </a>
+                {% endif %}
+                <a href="{% url 'students:student_detail' rec.student.pk %}" class="btn btn-outline btn-sm">Profile</a>
+              </div>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6">No student records match this status filter.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{% elif is_manager %}
+  <div class="card" style="text-align:center; color:#4b5563;">
+    Click any trainer's name in the table above to view their full list of unmarked and marked students.
+  </div>
+{% endif %}
+
+{{ charts_data|json_script:"att-monitor-charts" }}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>
+  (function () {
+    const data = JSON.parse(document.getElementById("att-monitor-charts").textContent);
+
+    new Chart(document.getElementById("attDailyChart"), {
+      type: "doughnut",
+      data: {
+        labels: data.daily_split.labels,
+        datasets: [{
+          data: data.daily_split.values,
+          backgroundColor: ["#059669", "#10b981", "#dc2626", "#d97706", "#7c3aed", "#9ca3af"]
+        }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom" } } }
+    });
+
+    if (data.is_manager && document.getElementById("attTrainerChart")) {
+      new Chart(document.getElementById("attTrainerChart"), {
+        type: "bar",
+        data: {
+          labels: data.trainers.labels,
+          datasets: [
+            { label: "Marked", data: data.trainers.marked, backgroundColor: "#059669", borderRadius: 4 },
+            { label: "Unmarked", data: data.trainers.unmarked, backgroundColor: "#dc2626", borderRadius: 4 }
+          ]
+        },
+        options: {
+          indexAxis: "y",
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: { x: { stacked: true, beginAtZero: true, ticks: { precision: 0 } }, y: { stacked: true } }
+        }
+      });
+    }
+  })();
+</script>
+{% endblock %}

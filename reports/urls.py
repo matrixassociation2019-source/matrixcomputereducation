@@ -7,6 +7,7 @@ from .views import (
     ReportsHubView,
     StudentMasterReportView,
     TrainerPerformanceReportView,
+    DailyAttendanceMonitorView
 )
 
 app_name = "reports"
@@ -19,4 +20,5 @@ urlpatterns = [
     path("courses-batches/", CoursesBatchesReportView.as_view(), name="courses_batches"),
     path("counsellors/", CounsellorPerformanceReportView.as_view(), name="counsellors"),
     path("students/", StudentMasterReportView.as_view(), name="students"),
+    path("attendance-monitor/", DailyAttendanceMonitorView.as_view(), name="attendance_monitor"),
 ]

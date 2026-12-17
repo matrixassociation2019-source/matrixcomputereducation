@@ -1,362 +1,453 @@
-{% load static %}
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Dashboard | Matrix Computer Education MIS</title>
-  <style>
-    :root {
-      --matrix-red: #d32017;
-      --matrix-red-dark: #a81810;
-      --matrix-black: #111111;
-      --gray-600: #4b5563;
-      --gray-200: #e5e7eb;
-      --bg: #f4f5f7;
-      --white: #ffffff;
-    }
+{% extends "base.html" %}
+{% block title %}Command Center | Dashboard{% endblock %}
 
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+{% block extra_css %}
+<style>
+  .cmd-strip {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-left: 4px solid #d32017;
+    border-radius: 10px;
+    padding: 16px 20px;
+    margin-bottom: 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+  .cmd-meta h1 { font-size: 1.3rem; margin: 0 0 4px; color: #111; }
+  .cmd-meta p { margin: 0; font-size: 0.85rem; color: #4b5563; }
 
-    body {
-      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background-color: var(--bg);
-      color: var(--matrix-black);
-      min-height: 100vh;
-    }
+  .duty-box {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    background: #f9fafb;
+    border: 1px solid #e5e7eb;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 0.84rem;
+  }
 
-    /* Navbar */
-    .navbar {
-      background: var(--white);
-      border-bottom: 3px solid var(--matrix-red);
-      padding: 12px 28px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
-    }
+  .pulse-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 14px;
+    margin-bottom: 22px;
+  }
+  .pulse-card {
+    display: block;
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    padding: 16px 18px;
+    text-decoration: none;
+    color: inherit;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+  }
+  .pulse-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.07);
+  }
+  .pulse-card small.pulse-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #4b5563;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+  }
+  .pulse-card .pulse-val { font-size: 1.55rem; font-weight: 800; margin: 6px 0 4px; color: #111; }
+  .pulse-card .pulse-sub { font-size: 0.8rem; color: #6b7280; }
 
-    .nav-brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      text-decoration: none;
-    }
+  .attention-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 18px;
+    margin-bottom: 26px;
+  }
+  .queue-card {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .queue-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    border-bottom: 1px solid #f3f4f6;
+    padding-bottom: 10px;
+  }
+  .queue-head h2 { font-size: 1rem; margin: 0; color: #111; }
 
-    .nav-brand img {
-      height: 38px;
-      width: auto;
-    }
+  .stat-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 0;
+    border-bottom: 1px dashed #e5e7eb;
+    font-size: 0.88rem;
+  }
+  .stat-row:last-child { border-bottom: none; }
+  .stat-row a { font-weight: 700; text-decoration: none; }
+  .stat-row a:hover { text-decoration: underline; }
 
-    .nav-user {
-      display: flex;
-      align-items: center;
-      gap: 16px;
-    }
+  .pill-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .trainer-pill {
+    display: inline-block;
+    font-size: 0.78rem;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #fee2e2;
+    color: #991b1b;
+    border: 1px solid #fca5a5;
+    text-decoration: none;
+  }
+  .trainer-pill:hover { background: #dc2626; color: #fff; }
 
-    .user-meta {
-      text-align: right;
-      font-size: 0.85rem;
-    }
+  .calm-ok {
+    background: #ecfdf5;
+    color: #065f46;
+    border: 1px solid #a7f3d0;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 0.84rem;
+    font-weight: 600;
+  }
 
-    .user-name {
-      font-weight: 700;
-      color: var(--matrix-black);
-    }
+  .ws-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 14px;
+  }
+  .ws-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    padding: 16px 18px;
+    text-decoration: none;
+    color: inherit;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+  }
+  .ws-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.07);
+  }
+  .ws-card h3 { font-size: 0.98rem; margin: 0 0 6px; color: #111; }
+  .ws-card p { font-size: 0.82rem; color: #4b5563; margin: 0 0 12px; line-height: 1.4; }
+  .ws-footer { display: flex; justify-content: space-between; align-items: center; font-size: 0.78rem; font-weight: 700; }
+</style>
+{% endblock %}
 
-    .role-badge {
-      display: inline-block;
-      font-size: 0.7rem;
-      font-weight: 700;
-      background: var(--matrix-black);
-      color: var(--white);
-      padding: 2px 8px;
-      border-radius: 999px;
-      margin-top: 2px;
-    }
+{% block content %}
 
-    .btn-logout {
-      background: var(--matrix-red);
-      color: var(--white);
-      border: none;
-      padding: 8px 14px;
-      border-radius: 6px;
-      font-size: 0.85rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
-
-    .btn-logout:hover {
-      background: var(--matrix-red-dark);
-    }
-
-    /* Main Content */
-    .container {
-      max-width: 1100px;
-      margin: 32px auto;
-      padding: 0 20px;
-    }
-
-    .welcome-card {
-      background: var(--white);
-      border-radius: 12px;
-      padding: 24px 28px;
-      border: 1px solid var(--gray-200);
-      margin-bottom: 24px;
-    }
-
-    .welcome-card h1 {
-      font-size: 1.45rem;
-      margin-bottom: 6px;
-    }
-
-    .welcome-card p {
-      color: var(--gray-600);
-      font-size: 0.92rem;
-    }
-
-    /* Module Grid */
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-      gap: 18px;
-    }
-
-    .card {
-      background: var(--white);
-      border: 1px solid var(--gray-200);
-      border-top: 4px solid var(--matrix-black);
-      border-radius: 10px;
-      padding: 20px;
-      transition: transform 0.15s ease, border-top-color 0.15s ease;
-    }
-
-    .card:hover {
-      transform: translateY(-2px);
-      border-top-color: var(--matrix-red);
-    }
-
-    .card h3 {
-      font-size: 1.05rem;
-      margin-bottom: 6px;
-    }
-
-    .card p {
-      font-size: 0.84rem;
-      color: var(--gray-600);
-      margin-bottom: 14px;
-      line-height: 1.4;
-    }
-
-    .status-tag {
-      display: inline-block;
-      font-size: 0.72rem;
-      font-weight: 600;
-      padding: 3px 8px;
-      border-radius: 4px;
-      background: #fef2f2;
-      color: var(--matrix-red);
-    }
-  </style>
-</head>
-<body>
-
-  <nav class="navbar">
-    <a href="{% url 'dashboard' %}" class="nav-brand">
-      <img src="{% static 'images/matrix.png' %}" alt="Matrix Computer Education">
-    </a>
-
-    <div class="nav-user">
-      <div class="user-meta">
-        <div class="user-name">{{ request.user.get_full_name|default:request.user.username }}</div>
-        <div>
-          {% for role in request.user.role_names %}
-            <span class="role-badge">{{ role }}</span>
-          {% empty %}
-            <span class="role-badge">NO ROLE</span>
-          {% endfor %}
-        </div>
-      </div>
-
-      <form method="post" action="{% url 'accounts:logout' %}">
-        {% csrf_token %}
-        <button type="submit" class="btn-logout">Logout</button>
-      </form>
-    </div>
-  </nav>
-
-  <main class="container">
-    <section class="welcome-card">
-      <h1>Welcome, {{ request.user.username }}</h1>
-      <p>Matrix Computer Education • Staff Management Information System (Computer & English Classes)</p>
-    </section>
-    {% if request.user.is_manager and att_today %}
-  <section class="welcome-card" style="border-left:4px solid #d32017;">
-    <h2 style="font-size:1.15rem; margin-bottom:10px;">Today's Attendance Overview</h2>
-    <div style="display:flex; gap:18px; flex-wrap:wrap; font-size:0.9rem; margin-bottom:10px;">
-      <span>Marked: <strong>{{ att_today.total_marked }}</strong></span>
-      <span style="color:#065f46;">Present: <strong>{{ att_today.present }}</strong></span>
-      <span style="color:#dc2626;">Absent: <strong>{{ att_today.absent }}</strong></span>
-      <span style="color:#d97706;">Late: <strong>{{ att_today.late }}</strong></span>
-      <span style="color:#7c3aed;">Holiday / Leave: <strong>{{ att_today.holiday_leave }}</strong></span>
-    </div>
-    <p style="font-size:0.85rem;">
-      <a href="{% url 'attendance:unmarked_report' %}" style="color:#d32017; font-weight:700; text-decoration:underline;">
-        Trainers Not Marked Today ({{ att_today.unmarked_trainers|length }}):
-      </a>
-      {% for t in att_today.unmarked_trainers %}
-        <a href="{% url 'attendance:unmarked_report' %}?trainer={{ t.pk }}" class="role-badge" style="background:#d32017; text-decoration:none;">
-          {{ t.get_full_name|default:t.username }}
-        </a>
+<!-- ZONE 1: COMPACT TOP STRIP (GREETING + DUTY PUNCH + QUICK ACTIONS) -->
+<section class="cmd-strip">
+  <div class="cmd-meta">
+    <h1>Welcome, {{ request.user.get_full_name|default:request.user.username }}</h1>
+    <p>
+      <strong>{{ today|date:"l, d M Y" }}</strong>
+      {% if is_sunday %}&bull; <span class="badge badge-center">Sunday &mdash; Weekly Off</span>{% endif %}
+      &bull;
+      {% for role in request.user.role_names %}
+        <span class="badge badge-global">{{ role }}</span>
       {% empty %}
-        <span style="color:#065f46; font-weight:600;">All active trainers have marked attendance today.</span>
+        <span class="badge badge-global">STAFF</span>
       {% endfor %}
     </p>
-  </section>
-  {% endif %}
-<section class="welcome-card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px;">
-  <div>
-    <h2 style="font-size:1.1rem; margin-bottom:4px;">My Duty Attendance (Today)</h2>
-    <p style="font-size:0.86rem; color:#4b5563;">
-      Completed Hours Today: <strong>{{ my_punch.total_display }}</strong>
-      {% if my_punch.open_session %}
-        &bull; <span class="badge badge-active">Checked In since {{ my_punch.open_session.in_time|time:"h:i A" }}</span>
-      {% else %}
-        &bull; <span class="badge badge-inactive">Currently Checked Out</span>
-      {% endif %}
-    </p>
-    {% if my_punch.sessions %}
-      <div style="font-size:0.8rem; color:#4b5563; margin-top:4px;">
-        Sessions:
-        {% for s in my_punch.sessions %}
-          <span>#{{ forloop.counter }} ({{ s.in_time|time:"h:i A" }} &ndash; {{ s.out_time|time:"h:i A"|default:"Now" }})</span>{% if not forloop.last %}, {% endif %}
-        {% endfor %}
-      </div>
-    {% endif %}
   </div>
 
-  <form method="post" action="{% url 'attendance:staff_punch' %}" style="display:flex; gap:8px; align-items:center;">
-    {% csrf_token %}
-    <input type="hidden" name="next" value="{% url 'dashboard' %}">
-    {% if not my_punch.open_session %}
-      <select name="center" class="form-control" style="width:auto;">
-        <option value="">Select Center (Optional)</option>
-        {% for c in my_punch.centers %}
-          <option value="{{ c.pk }}">{{ c.name }}</option>
-        {% endfor %}
-      </select>
-      <button type="submit" class="btn btn-primary">Check In</button>
-    {% else %}
-      <button type="submit" class="btn btn-dark">Check Out</button>
-    {% endif %}
-  </form>
-</section>
-    {% if exam_stats %}
-  <section class="welcome-card" style="border-left:4px solid #111;">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
-      <h2 style="font-size:1.15rem; margin:0;">Exams &amp; Certificates Overview</h2>
-      <a href="{% url 'exams:session_list' %}" class="btn btn-dark btn-sm">Open Exam Register</a>
-    </div>
-    <div style="display:flex; gap:18px; flex-wrap:wrap; font-size:0.9rem; margin-bottom:10px;">
-      <span>Given This Week: <strong>{{ exam_stats.given_week }}</strong></span>
-      <span>This Month: <strong>{{ exam_stats.given_month }}</strong></span>
-      <span>This Year: <strong>{{ exam_stats.given_year }}</strong></span>
-      <a href="{% url 'exams:session_list' %}?status=PENDING" style="color:#d32017; font-weight:700; text-decoration:underline;">
-        Pending Exams (Registered, Not Given): {{ exam_stats.pending_count }}
-      </a>
-    </div>
-    <div style="font-size:0.85rem; color:#4b5563;">
-      Exam Fees (&#8377;250):
-      <strong style="color:#065f46;">Collected: &#8377;{{ exam_stats.fee_collected }}</strong> &bull;
-      <strong style="color:#d32017;">Pending: &#8377;{{ exam_stats.fee_pending }}</strong>
-    </div>
-  </section>
-{% endif %}
-{% if course_alerts %}
-  <section class="welcome-card" style="border-left:4px solid #059669;">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
-      <h2 style="font-size:1.15rem; margin:0;">Course Duration &amp; Batch Alerts</h2>
-      <a href="{% url 'students:course_tracker' %}" class="btn btn-dark btn-sm">Open Course Tracker</a>
-    </div>
-    <div style="display:flex; gap:18px; flex-wrap:wrap; font-size:0.9rem;">
-      <a href="{% url 'students:course_tracker' %}?status=PENDING" style="font-weight:700; color:#111;">Pending Start: {{ course_alerts.pending_start }}</a>
-      <a href="{% url 'students:course_tracker' %}?status=ON_HOLD" style="font-weight:700; color:#7c3aed;">On Hold (Holiday): {{ course_alerts.on_hold }}</a>
-      <a href="{% url 'students:course_tracker' %}?status=OVERDUE" style="font-weight:700; color:#d32017;">Overdue Courses: {{ course_alerts.overdue }}</a>
-      {% if request.user.is_manager or request.user.is_course_manager %}
-        <a href="{% url 'students:extension_list' %}" style="font-weight:700; color:#d97706;">Extension Approvals: {{ course_alerts.ext_requests }}</a>
-      {% endif %}
-    </div>
-  </section>
-{% endif %}
-
-{% if finance_alerts %}
-  <section class="welcome-card" style="border-left:4px solid #d32017;">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+  {% if urls.staff_punch %}
+    <div class="duty-box">
       <div>
-        <h2 style="font-size:1.15rem; margin-bottom:4px;">Manager Finance &amp; Overdue Alerts</h2>
-        <p style="font-size:0.9rem; margin:0;">
-          Overdue Installments: <strong style="color:#d32017;">{{ finance_alerts.overdue_count }}</strong>
-          &bull; Overdue Amount: <strong style="color:#d32017;">&#8377;{{ finance_alerts.overdue_amount|floatformat:2 }}</strong>
-        </p>
+        <strong>Duty Today:</strong> {{ my_punch.total_display }}
+        {% if my_punch.open_session %}
+          <span class="badge badge-active" style="margin-left:4px;">In since {{ my_punch.open_session.in_time|time:"h:i A" }}</span>
+        {% else %}
+          <span class="badge badge-inactive" style="margin-left:4px;">Checked Out</span>
+        {% endif %}
       </div>
-      <div class="action-bar">
-        <a href="{% url 'reports:overdue' %}" class="btn btn-primary btn-sm">View Overdue Report</a>
-        <a href="{% url 'reports:finance' %}" class="btn btn-dark btn-sm">Financial Summary</a>
-      </div>
+      <form method="post" action="{{ urls.staff_punch }}" style="display:flex; gap:6px; align-items:center;">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{% url 'dashboard' %}">
+        {% if not my_punch.open_session %}
+          <select name="center" class="form-control" style="padding:4px 8px; font-size:0.8rem; width:auto;">
+            <option value="">Center (Optional)</option>
+            {% for c in my_punch.centers %}
+              <option value="{{ c.pk }}">{{ c.name }}</option>
+            {% endfor %}
+          </select>
+          <button type="submit" class="btn btn-primary btn-sm">Check In</button>
+        {% else %}
+          <button type="submit" class="btn btn-dark btn-sm">Check Out</button>
+        {% endif %}
+      </form>
     </div>
+  {% endif %}
+
+  {% if quick_actions %}
+    <div class="action-bar">
+      {% for act in quick_actions %}
+        <a href="{{ act.url }}" class="btn {{ act.style }} btn-sm">{{ act.label }}</a>
+      {% endfor %}
+    </div>
+  {% endif %}
+</section>
+
+<!-- ZONE 2: "TODAY'S PULSE" — 4 LIVE CLICKABLE KPI CARDS -->
+{% if pulse_kpis %}
+  <section class="pulse-grid">
+    {% for k in pulse_kpis %}
+      <a href="{{ k.url|default:'#' }}" class="pulse-card" style="border-top:4px solid {{ k.accent }};">
+        <small class="pulse-label">{{ k.label }}</small>
+        <div class="pulse-val">{{ k.value }}</div>
+        <div class="pulse-sub">{{ k.sub }}</div>
+      </a>
+    {% endfor %}
   </section>
 {% endif %}
 
-<section class="grid">
-      {% if request.user.is_manager %}
-        <div class="card">
-          <h3>Centers & Logistics</h3>
-          <p>Manage branches, PC counts, repair tracking, and 1-hour batch schedules.</p>
-          <span class="status-tag">Next Module</span>
-        </div>
-      {% endif %}
+<!-- ZONE 3: "NEEDS ATTENTION TODAY" — 2-COLUMN ACTION QUEUE -->
+{% if att_summary or finance_today or course_alerts or exam_cert_desk %}
+  <h2 style="font-size:1.05rem; margin:0 0 12px; color:#111;">Needs Attention Today</h2>
+  <section class="attention-grid">
 
-      {% if request.user.is_manager or request.user.is_course_manager %}
-        <div class="card">
-          <h3>Courses & Fees</h3>
-          <p>Create Computer and English courses with base fee structures.</p>
-          <span class="status-tag">Coming Soon</span>
-        </div>
-      {% endif %}
+    <!-- 1. MERGED DAILY ATTENDANCE & UNMARKED TRAINERS CARD -->
+    {% if att_summary %}
+      <div class="queue-card" style="border-left:4px solid {% if att_summary.unmarked_students > 0 and not is_sunday %}#dc2626{% else %}#059669{% endif %};">
+        <div>
+          <div class="queue-head">
+            <h2>Today's Attendance &amp; Unmarked Check</h2>
+            <div style="display:flex; gap:6px;">
+              {% if urls.take_attendance %}
+                <a href="{{ urls.take_attendance }}" class="btn btn-outline btn-sm">Roll-Call</a>
+              {% endif %}
+              {% if urls.reports_attendance %}
+                <a href="{{ urls.reports_attendance }}" class="btn btn-outline btn-sm">Monitor</a>
+              {% endif %}
+            </div>
+          </div>
 
-      {% if request.user.is_manager or request.user.is_counsellor or request.user.is_telecaller %}
-        <div class="card">
-          <h3>Enquiries & Intake</h3>
-          <p>Track your assigned leads, follow-ups, and student admissions.</p>
-          <span class="status-tag">Coming Soon</span>
-        </div>
-      {% endif %}
+          <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:0.86rem; margin:12px 0;">
+            <span>Expected: <strong>{{ att_summary.active_students }}</strong></span>
+            <span style="color:#065f46;">Present: <strong>{{ att_summary.present }}</strong>{% if att_summary.late %} (+{{ att_summary.late }} late){% endif %}</span>
+            <span style="color:#dc2626;">Absent: <strong>{{ att_summary.absent }}</strong></span>
+            <span style="color:#92400e;">Leave: <strong>{{ att_summary.leave }}</strong></span>
+            <span style="color:#5b21b6;">Holiday: <strong>{{ att_summary.holiday }}</strong></span>
+          </div>
 
-      {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_trainer %}
-        <div class="card">
-          <h3>Batches & Attendance</h3>
-          <p>View 1-hour batch rosters, student assignments, and daily attendance.</p>
-          <span class="status-tag">Coming Soon</span>
+          {% if is_sunday %}
+            <div class="calm-ok">Sunday weekly off &mdash; no regular classes scheduled today.</div>
+          {% elif att_summary.unmarked_students > 0 %}
+            <div style="font-size:0.84rem; color:#991b1b; font-weight:600;">
+              {{ att_summary.unmarked_students }} student(s) ({{ att_summary.unmarked_slots }} course slot{{ att_summary.unmarked_slots|pluralize }}) not marked yet:
+            </div>
+            {% if att_summary.is_full_view %}
+              <div class="pill-wrap">
+                {% for t in att_summary.unmarked_trainers %}
+                  <a href="{{ urls.reports_attendance }}?trainer={{ t.key }}&only_unmarked=1#trainer-students" class="trainer-pill">
+                    {{ t.name }} ({{ t.count }})
+                  </a>
+                {% endfor %}
+              </div>
+            {% else %}
+              <div style="margin-top:10px;">
+                <a href="{{ urls.reports_attendance }}?only_unmarked=1" class="btn btn-primary btn-sm">
+                  View My {{ att_summary.unmarked_students }} Unmarked Student(s)
+                </a>
+              </div>
+            {% endif %}
+          {% else %}
+            <div class="calm-ok">All active students have been marked for today.</div>
+          {% endif %}
         </div>
-      {% endif %}
+      </div>
+    {% endif %}
 
-      {% if request.user.is_manager or request.user.is_exam_manager %}
-        <div class="card">
-          <h3>Exams & Certificates</h3>
-          <p>Enter theory/practical marks and generate student certificates.</p>
-          <span class="status-tag">Coming Soon</span>
+    <!-- 2. CASH & FEE WATCHLIST -->
+    {% if finance_today or exam_cert_desk %}
+      <div class="queue-card" style="border-left:4px solid #d32017;">
+        <div>
+          <div class="queue-head">
+            <h2>Cash &amp; Fee Watchlist</h2>
+            {% if urls.reports_finance and finance_today %}
+              <a href="{{ urls.reports_finance }}" class="btn btn-outline btn-sm">Finance Ledger</a>
+            {% elif urls.fee_settlement %}
+              <a href="{{ urls.fee_settlement }}" class="btn btn-outline btn-sm">&#8377;250 Ledger</a>
+            {% endif %}
+          </div>
+
+          {% if finance_today %}
+            <div class="stat-row">
+              <span>Overdue Main Fee Installments</span>
+              {% if finance_today.overdue_count > 0 %}
+                <a href="{{ urls.reports_overdue }}" style="color:#dc2626;">
+                  {{ finance_today.overdue_count }} inst. (&#8377;{{ finance_today.overdue_amount|floatformat:0 }}) &rarr;
+                </a>
+              {% else %}
+                <span style="color:#065f46; font-weight:700;">All Clear</span>
+              {% endif %}
+            </div>
+          {% endif %}
+
+          {% if exam_cert_desk %}
+            <div class="stat-row">
+              <span>{% if is_manager %}&#8377;250 Exam Fees Pending with Trainers{% else %}My Pending &#8377;250 Handover to Manager{% endif %}</span>
+              {% if exam_cert_desk.pending_with_trainers > 0 %}
+                <a href="{{ urls.fee_settlement }}" style="color:#d97706;">
+                  &#8377;{{ exam_cert_desk.pending_with_trainers|floatformat:0 }}
+                  {% if is_manager and exam_cert_desk.trainers_holding_cash %}({{ exam_cert_desk.trainers_holding_cash }} trainer{{ exam_cert_desk.trainers_holding_cash|pluralize }}){% endif %} &rarr;
+                </a>
+              {% else %}
+                <span style="color:#065f46; font-weight:700;">Settled (&#8377;0)</span>
+              {% endif %}
+            </div>
+          {% endif %}
         </div>
-      {% endif %}
 
-      {% if request.user.is_manager %}
-        <div class="card">
-          <h3>Fee Change Requests</h3>
-          <p>Review and approve Counsellor requests to modify locked student fees.</p>
-          <span class="status-tag">Pending Setup</span>
+        {% if is_manager and exam_cert_desk and exam_cert_desk.pending_with_trainers > 0 and urls.fee_settlement %}
+          <div>
+            <a href="{{ urls.fee_settlement }}" class="btn btn-primary btn-sm">Record Trainer Cash Handover</a>
+          </div>
+        {% endif %}
+      </div>
+    {% endif %}
+
+    <!-- 3. PENDING APPROVALS & COURSE DURATION ALERTS -->
+    {% if course_alerts %}
+      <div class="queue-card" style="border-left:4px solid #d97706;">
+        <div>
+          <div class="queue-head">
+            <h2>Approvals &amp; Course Duration Alerts</h2>
+            {% if urls.course_tracker %}
+              <a href="{{ urls.course_tracker }}" class="btn btn-outline btn-sm">Course Tracker</a>
+            {% endif %}
+          </div>
+
+          {% if is_manager or request.user.is_course_manager %}
+            <div class="stat-row">
+              <span>Course Extension Approval Requests</span>
+              {% if course_alerts.ext_requests > 0 and urls.extension_list %}
+                <a href="{{ urls.extension_list }}" style="color:#d97706;">{{ course_alerts.ext_requests }} Pending &rarr;</a>
+              {% else %}
+                <span style="color:#065f46; font-weight:700;">0 Pending</span>
+              {% endif %}
+            </div>
+          {% endif %}
+
+          {% if is_manager and urls.fee_change_list %}
+            <div class="stat-row">
+              <span>Student Fee Change Requests</span>
+              {% if course_alerts.fee_change_requests > 0 %}
+                <a href="{{ urls.fee_change_list }}" style="color:#dc2626;">{{ course_alerts.fee_change_requests }} Pending &rarr;</a>
+              {% else %}
+                <span style="color:#065f46; font-weight:700;">0 Pending</span>
+              {% endif %}
+            </div>
+          {% endif %}
+
+          <div class="stat-row">
+            <span>Overdue Active Courses (Past Expected End)</span>
+            {% if course_alerts.overdue_courses > 0 and urls.course_tracker %}
+              <a href="{{ urls.course_tracker }}?status=OVERDUE" style="color:#dc2626;">{{ course_alerts.overdue_courses }} Overdue &rarr;</a>
+            {% else %}
+              <span style="color:#065f46; font-weight:700;">0 Overdue</span>
+            {% endif %}
+          </div>
+
+          <div class="stat-row">
+            <span>Pending Start / On Hold (Holiday)</span>
+            {% if urls.course_tracker %}
+              <a href="{{ urls.course_tracker }}?status=PENDING" style="color:#111;">
+                {{ course_alerts.pending_start }} Pending &bull; {{ course_alerts.on_hold }} On Hold
+              </a>
+            {% else %}
+              <span>{{ course_alerts.pending_start }} Pending &bull; {{ course_alerts.on_hold }} On Hold</span>
+            {% endif %}
+          </div>
         </div>
-      {% endif %}
-    </section>
-  </main>
+      </div>
+    {% endif %}
 
-</body>
-</html>
+    <!-- 4. EXAMS & CERTIFICATES DESK -->
+    {% if exam_cert_desk %}
+      <div class="queue-card" style="border-left:4px solid #111111;">
+        <div>
+          <div class="queue-head">
+            <h2>Exams &amp; Certificates Desk</h2>
+            <div style="display:flex; gap:6px;">
+              {% if urls.exams_list %}<a href="{{ urls.exams_list }}" class="btn btn-outline btn-sm">Exams</a>{% endif %}
+              {% if urls.certificates_list %}<a href="{{ urls.certificates_list }}" class="btn btn-outline btn-sm">Certificates</a>{% endif %}
+            </div>
+          </div>
+
+          <div class="stat-row">
+            <span>Next Exam Session</span>
+            {% if exam_cert_desk.next_session %}
+              <a href="{% url 'exams:session_detail' exam_cert_desk.next_session.pk %}" style="color:#1d4ed8;">
+                {{ exam_cert_desk.next_session.exam_date|date:"D, d M" }} ({{ exam_cert_desk.next_session.reg_count }} reg.) &rarr;
+              </a>
+            {% else %}
+              <span style="color:#6b7280;">None scheduled</span>
+            {% endif %}
+          </div>
+
+          <div class="stat-row">
+            <span>Pending Exam Evaluations</span>
+            <a href="{{ urls.exams_list }}" style="color:{% if exam_cert_desk.pending_exams > 0 %}#d97706{% else %}#065f46{% endif %};">
+              {{ exam_cert_desk.pending_exams }} Student(s)
+            </a>
+          </div>
+
+          <div class="stat-row">
+            <span>Certificates Printed (Waiting in Classroom)</span>
+            <a href="{{ urls.certificates_list }}?status=PRINTED" style="color:#2563eb;">
+              {{ exam_cert_desk.certs_printed }} Ready to Hand Over &rarr;
+            </a>
+          </div>
+
+          <div class="stat-row">
+            <span>Total Certificates Not Yet Given</span>
+            <a href="{{ urls.certificates_list }}?status=REMAINING" style="color:{% if exam_cert_desk.certs_remaining > 0 %}#dc2626{% else %}#065f46{% endif %};">
+              {{ exam_cert_desk.certs_remaining }} Remaining
+            </a>
+          </div>
+        </div>
+      </div>
+    {% endif %}
+
+  </section>
+{% endif %}
+
+<!-- ZONE 4: LIVE WORKSPACE GRID (ROLE-FILTERED CLICKABLE MODULES) -->
+{% if workspace_cards %}
+  <h2 style="font-size:1.05rem; margin:0 0 12px; color:#111;">Workspace Modules</h2>
+  <section class="ws-grid">
+    {% for c in workspace_cards %}
+      <a href="{{ c.url }}" class="ws-card" style="border-top:4px solid {{ c.accent }};">
+        <div>
+          <h3>{{ c.title }}</h3>
+          <p>{{ c.desc }}</p>
+        </div>
+        <div class="ws-footer">
+          <span class="badge badge-global">{{ c.stat }}</span>
+          <span style="color:{{ c.accent }};">Open &rarr;</span>
+        </div>
+      </a>
+    {% endfor %}
+  </section>
+{% endif %}
+
+{% endblock %}

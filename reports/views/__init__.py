@@ -1,4 +1,5 @@
 from .academics import CoursesBatchesReportView
+from .attendance_monitor import DailyAttendanceMonitorView
 from .counsellors import CounsellorPerformanceReportView
 from .finance import FinancialSummaryView, OverdueFeeReportView
 from .hub import ReportsHubView
@@ -13,4 +14,5 @@ __all__ = [
     "CoursesBatchesReportView",
     "CounsellorPerformanceReportView",
     "StudentMasterReportView",
+    "DailyAttendanceMonitorView",
 ]
