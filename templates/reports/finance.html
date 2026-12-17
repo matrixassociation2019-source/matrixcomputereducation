@@ -1,17 +1,27 @@
 {% extends "base.html" %}
-{% block title %}Financial Summary (Manager){% endblock %}
+{% block title %}Financial Summary{% endblock %}
+
+{% block extra_css %}
+<style>
+  .chart-card { background:#fff; border:1px solid #e5e7eb; border-radius:10px; padding:16px 18px; }
+  .chart-card h3 { font-size:0.96rem; margin:0 0 10px; }
+  .chart-box { position:relative; height:240px; width:100%; }
+</style>
+{% endblock %}
 
 {% block content %}
 <div class="page-header">
   <div>
-    <h1 class="page-title">Manager Financial Summary</h1>
+    <h1 class="page-title">Financial Summary</h1>
     <p class="page-subtitle">
-      Showing collections from <strong>{{ start_date|date:"d M Y" }}</strong> to <strong>{{ end_date|date:"d M Y" }}</strong>
+      Showing {% if is_manager %}institute{% else %}your assigned students'{% endif %} collections from
+      <strong>{{ start_date|date:"d M Y" }}</strong> to <strong>{{ end_date|date:"d M Y" }}</strong>
       (Main Course Fees + Separate &#8377;250 Exam Fees).
     </p>
   </div>
   <div class="action-bar">
-    <a href="{% url 'students:report_overdue' %}" class="btn btn-outline">Overdue Fee Report</a>
+    <a href="{% url 'reports:hub' %}" class="btn btn-outline">&larr; Reports Hub</a>
+    <a href="{% url 'reports:overdue' %}" class="btn btn-outline">Overdue Fee Report</a>
     <a href="?start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&mode={{ selected_mode }}&counsellor={{ selected_counsellor }}&export=csv"
        class="btn btn-primary">
       Export Ledger CSV
@@ -50,23 +60,25 @@
       {% endfor %}
     </select>
   </div>
-  <div>
-    <label class="form-label">Counsellor</label>
-    <select name="counsellor" class="form-control">
-      <option value="">All Counsellors</option>
-      {% for u in counsellors %}
-        <option value="{{ u.pk }}" {% if selected_counsellor == u.pk|stringformat:"s" %}selected{% endif %}>
-          {{ u.get_full_name|default:u.username }}
-        </option>
-      {% endfor %}
-    </select>
-  </div>
+  {% if is_manager %}
+    <div>
+      <label class="form-label">Counsellor</label>
+      <select name="counsellor" class="form-control">
+        <option value="">All Counsellors</option>
+        {% for u in counsellors %}
+          <option value="{{ u.pk }}" {% if selected_counsellor == u.pk|stringformat:"s" %}selected{% endif %}>
+            {{ u.get_full_name|default:u.username }}
+          </option>
+        {% endfor %}
+      </select>
+    </div>
+  {% endif %}
   <button type="submit" class="btn btn-dark">Apply</button>
-  <a href="{% url 'students:report_finance' %}" class="btn btn-outline">Reset</a>
+  <a href="{% url 'reports:finance' %}" class="btn btn-outline">Reset</a>
 </form>
 
 <!-- Top KPI Cards -->
-<div class="card-grid" style="margin-bottom:24px;">
+<div class="card-grid" style="margin-bottom:22px;">
   <div class="card" style="border-top:4px solid #059669;">
     <small style="color:#4b5563;">Grand Total Collected ({{ kpis.receipt_count }} receipts)</small>
     <h2 style="margin-top:4px; color:#065f46;">&#8377;{{ kpis.grand_total|floatformat:2 }}</h2>
@@ -86,7 +98,19 @@
   </div>
 </div>
 
-<!-- Breakdown Tables: Mode & Counsellor -->
+<!-- Interactive Charts -->
+<div class="card-grid" style="margin-bottom:24px;">
+  <div class="chart-card">
+    <h3>Daily Collection Trend</h3>
+    <div class="chart-box"><canvas id="financeTrendChart"></canvas></div>
+  </div>
+  <div class="chart-card">
+    <h3>Mode-Wise Share</h3>
+    <div class="chart-box"><canvas id="financeModeChart"></canvas></div>
+  </div>
+</div>
+
+<!-- Breakdown Tables -->
 <div class="card-grid" style="margin-bottom:26px;">
   <div class="table-wrap">
     <h3 style="padding:12px 14px 4px; font-size:1rem;">Mode-Wise Tally (Cash Drawer / UPI)</h3>
@@ -107,24 +131,26 @@
     </table>
   </div>
 
-  <div class="table-wrap">
-    <h3 style="padding:12px 14px 4px; font-size:1rem;">Counsellor-Wise Collection</h3>
-    <table>
-      <thead><tr><th>Counsellor</th><th>Main</th><th>Exam</th><th>Total</th></tr></thead>
-      <tbody>
-        {% for row in counsellor_breakdown %}
-          <tr>
-            <td><strong>{{ row.label }}</strong> <small style="color:#6b7280;">({{ row.count }})</small></td>
-            <td>&#8377;{{ row.main|floatformat:0 }}</td>
-            <td>&#8377;{{ row.exam|floatformat:0 }}</td>
-            <td><strong>&#8377;{{ row.total|floatformat:2 }}</strong></td>
-          </tr>
-        {% empty %}
-          <tr><td colspan="4">No counsellor data in this period.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  {% if is_manager %}
+    <div class="table-wrap">
+      <h3 style="padding:12px 14px 4px; font-size:1rem;">Counsellor-Wise Collection</h3>
+      <table>
+        <thead><tr><th>Counsellor</th><th>Main</th><th>Exam</th><th>Total</th></tr></thead>
+        <tbody>
+          {% for row in counsellor_breakdown %}
+            <tr>
+              <td><strong>{{ row.label }}</strong> <small style="color:#6b7280;">({{ row.count }})</small></td>
+              <td>&#8377;{{ row.main|floatformat:0 }}</td>
+              <td>&#8377;{{ row.exam|floatformat:0 }}</td>
+              <td><strong>&#8377;{{ row.total|floatformat:2 }}</strong></td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="4">No counsellor data in this period.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
 </div>
 
 <!-- Unified Receipt Ledger -->
@@ -170,4 +196,36 @@
     </tbody>
   </table>
 </div>
+
+{{ finance_charts|json_script:"finance-report-charts" }}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>
+  (function () {
+    const data = JSON.parse(document.getElementById("finance-report-charts").textContent);
+    new Chart(document.getElementById("financeTrendChart"), {
+      type: "bar",
+      data: {
+        labels: data.trend.labels,
+        datasets: [
+          { label: "Main Fees (₹)", data: data.trend.main, backgroundColor: "#059669", borderRadius: 4 },
+          { label: "Exam Fees (₹)", data: data.trend.exam, backgroundColor: "#2563eb", borderRadius: 4 }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } }
+      }
+    });
+
+    new Chart(document.getElementById("financeModeChart"), {
+      type: "doughnut",
+      data: {
+        labels: data.modes.labels.length ? data.modes.labels : ["No Receipts"],
+        datasets: [{ data: data.modes.values.length ? data.modes.values : [0], backgroundColor: ["#059669", "#2563eb", "#d97706", "#7c3aed"] }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom" } } }
+    });
+  })();
+</script>
 {% endblock %}

@@ -1,0 +1,242 @@
+{% extends "base.html" %}
+{% block title %}Reports &amp; Analytics Hub{% endblock %}
+
+{% block extra_css %}
+<style>
+  .chart-card { background:#fff; border:1px solid #e5e7eb; border-radius:10px; padding:16px 18px; }
+  .chart-card h3 { font-size:0.98rem; margin:0 0 12px; color:#111827; }
+  .chart-box { position:relative; height:270px; width:100%; }
+  .report-link-card { display:block; text-decoration:none; color:inherit; transition:transform .12s ease, box-shadow .12s ease; }
+  .report-link-card:hover { transform:translateY(-2px); box-shadow:0 6px 18px rgba(0,0,0,0.08); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Reports &amp; Analytics Dashboard</h1>
+    <p class="page-subtitle">
+      <span class="badge {% if is_manager %}badge-active{% else %}badge-center{% endif %}">{{ scope_label }}</span>
+      &bull; Updated {{ today|date:"d M Y" }}
+    </p>
+  </div>
+  {% if not is_trainer_only %}
+    <div class="action-bar">
+      <a href="?months=6" class="btn btn-sm {% if months_count == 6 %}btn-dark{% else %}btn-outline{% endif %}">Last 6 Months</a>
+      <a href="?months=12" class="btn btn-sm {% if months_count == 12 %}btn-dark{% else %}btn-outline{% endif %}">Last 12 Months</a>
+      <a href="{% url 'reports:finance' %}" class="btn btn-primary btn-sm">Open Financial Ledger</a>
+      <a href="{% url 'reports:overdue' %}" class="btn btn-outline btn-sm">Overdue Fees</a>
+    </div>
+  {% endif %}
+</div>
+
+<!-- Role-Scoped Top KPIs -->
+{% if is_trainer_only %}
+  <div class="card-grid" style="margin-bottom:22px;">
+    <div class="card" style="border-top:4px solid #2563eb;">
+      <small style="color:#4b5563;">My Active Students</small>
+      <h2 style="margin-top:4px;">{{ kpis.active_students }}</h2>
+    </div>
+    <div class="card" style="border-top:4px solid #059669;">
+      <small style="color:#4b5563;">My Completed Courses</small>
+      <h2 style="margin-top:4px; color:#065f46;">{{ kpis.completed_students }}</h2>
+    </div>
+    <div class="card">
+      <small style="color:#4b5563;">Exam Pass Rate</small>
+      <h2 style="margin-top:4px;">{{ kpis.exam_pass_rate }}%</h2>
+      <small style="color:#4b5563;">{{ kpis.exams_passed }} passed / {{ kpis.exams_total }} graded</small>
+    </div>
+    <div class="card" style="border-top:4px solid #d32017;">
+      <small style="color:#4b5563;">Pending &#8377;250 Handover to Manager</small>
+      <h2 style="margin-top:4px; color:{% if kpis.pending_handover > 0 %}#d32017{% else %}#065f46{% endif %};">
+        &#8377;{{ kpis.pending_handover|floatformat:2 }}
+      </h2>
+      <small style="color:#4b5563;">Taken: &#8377;{{ kpis.taken_total|floatformat:0 }} &bull; Given: &#8377;{{ kpis.given_total|floatformat:0 }}</small>
+    </div>
+  </div>
+{% else %}
+  <div class="card-grid" style="margin-bottom:22px;">
+    <div class="card" style="border-top:4px solid #059669;">
+      <small style="color:#4b5563;">This Month Collected</small>
+      <h2 style="margin-top:4px; color:#065f46;">&#8377;{{ kpis.month_revenue|floatformat:2 }}</h2>
+      <small style="color:#4b5563;">Main: &#8377;{{ kpis.month_main|floatformat:0 }} &bull; Exam: &#8377;{{ kpis.month_exam|floatformat:0 }}</small>
+    </div>
+    <div class="card" style="border-top:4px solid #2563eb;">
+      <small style="color:#4b5563;">Active Students</small>
+      <h2 style="margin-top:4px;">{{ kpis.active_students }}</h2>
+    </div>
+    <div class="card" style="border-top:4px solid #d32017;">
+      <small style="color:#4b5563;">Pending Fee Receivables</small>
+      <h2 style="margin-top:4px; color:#d32017;">&#8377;{{ kpis.pending_receivables|floatformat:2 }}</h2>
+      <small style="color:#4b5563;">Overdue: {{ kpis.overdue_count }} inst. (&#8377;{{ kpis.overdue_amount|floatformat:0 }})</small>
+    </div>
+    {% if is_manager %}
+      <div class="card" style="border-top:4px solid #d97706;">
+        <small style="color:#4b5563;">Exam Fees Pending with Trainers</small>
+        <h2 style="margin-top:4px; color:#92400e;">&#8377;{{ kpis.pending_with_trainers|floatformat:2 }}</h2>
+        <small><a href="{% url 'exams:fee_settlement' %}" style="color:#111;">Open Trainer Settlement &rarr;</a></small>
+      </div>
+    {% endif %}
+  </div>
+{% endif %}
+
+<!-- Interactive Chart.js Grid -->
+<div class="card-grid" style="margin-bottom:26px;">
+  {% if not is_trainer_only %}
+    <div class="chart-card">
+      <h3>Revenue Trend (Last {{ months_count }} Months)</h3>
+      <div class="chart-box"><canvas id="revenueChart"></canvas></div>
+    </div>
+    <div class="chart-card">
+      <h3>Payment Mode Split (This Month)</h3>
+      <div class="chart-box"><canvas id="modeChart"></canvas></div>
+    </div>
+  {% else %}
+    <div class="chart-card">
+      <h3>My Exam Results (Passed vs. Failed)</h3>
+      <div class="chart-box"><canvas id="examResultChart"></canvas></div>
+    </div>
+  {% endif %}
+
+  <div class="chart-card">
+    <h3>Top Enrolled Courses</h3>
+    <div class="chart-box"><canvas id="coursesChart"></canvas></div>
+  </div>
+  <div class="chart-card">
+    <h3>Course Enrollment Status Breakdown</h3>
+    <div class="chart-box"><canvas id="statusChart"></canvas></div>
+  </div>
+</div>
+
+<!-- Report Modules Directory -->
+<h3 style="margin-bottom:12px;">Available Report Modules</h3>
+<div class="card-grid">
+  {% if not is_trainer_only %}
+    <a href="{% url 'reports:finance' %}" class="card report-link-card" style="border-left:4px solid #059669;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>Financial Summary &amp; Ledger</strong>
+        <span class="badge badge-active">Live</span>
+      </div>
+      <p style="font-size:0.84rem; color:#4b5563; margin:6px 0 0;">
+        Mode-wise &amp; counsellor-wise reconciliation, Main + &#8377;250 Exam Fee ledger, and Excel CSV export.
+      </p>
+    </a>
+
+    <a href="{% url 'reports:overdue' %}" class="card report-link-card" style="border-left:4px solid #d32017;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>Overdue &amp; Upcoming Fee Report</strong>
+        <span class="badge badge-active">Live</span>
+      </div>
+      <p style="font-size:0.84rem; color:#4b5563; margin:6px 0 0;">
+        1&ndash;7, 8&ndash;30, and 30+ day aging buckets, unscheduled balances, and CSV export.
+      </p>
+    </a>
+  {% endif %}
+
+  <a href="{% url 'exams:fee_settlement' %}" class="card report-link-card" style="border-left:4px solid #2563eb;">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <strong>Trainer Performance &amp; &#8377;250 Ledger</strong>
+      <span class="badge badge-center">Phase 2 Expanding</span>
+    </div>
+    <p style="font-size:0.84rem; color:#4b5563; margin:6px 0 0;">
+      Active vs. completed students, attendance rate, exam pass rate, and &#8377;250 settlement.
+    </p>
+  </a>
+
+  {% if is_manager %}
+    <div class="card" style="border-left:4px solid #6b7280; opacity:0.88;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>Courses &amp; Batches Utilization</strong>
+        <span class="badge badge-global">Phase 2 Next</span>
+      </div>
+      <p style="font-size:0.84rem; color:#4b5563; margin:6px 0 0;">
+        Enrolled lists, completion/dropout rates, batch seat utilization %, and free slots.
+      </p>
+    </div>
+
+    <div class="card" style="border-left:4px solid #6b7280; opacity:0.88;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>Counsellor &amp; Student Master Reports</strong>
+        <span class="badge badge-global">Phase 2 Next</span>
+      </div>
+      <p style="font-size:0.84rem; color:#4b5563; margin:6px 0 0;">
+        Admissions, recovery %, attendance %, deadlines, and certificate status register.
+      </p>
+    </div>
+  {% endif %}
+</div>
+
+{{ charts_data|json_script:"reports-hub-charts" }}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>
+  (function () {
+    const data = JSON.parse(document.getElementById("reports-hub-charts").textContent);
+    const palette = ["#2563eb", "#059669", "#d97706", "#dc2626", "#7c3aed", "#0891b2", "#4b5563", "#db2777"];
+
+    if (data.mode === "finance") {
+      new Chart(document.getElementById("revenueChart"), {
+        type: "bar",
+        data: {
+          labels: data.revenue.labels,
+          datasets: [
+            { label: "Main Course Fees (₹)", data: data.revenue.main, backgroundColor: "#059669", borderRadius: 4 },
+            { label: "Exam Fees (₹)", data: data.revenue.exam, backgroundColor: "#2563eb", borderRadius: 4 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } }
+        }
+      });
+
+      new Chart(document.getElementById("modeChart"), {
+        type: "doughnut",
+        data: {
+          labels: data.payment_modes.labels,
+          datasets: [{ data: data.payment_modes.values, backgroundColor: palette }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: "bottom" } }
+        }
+      });
+    } else if (data.mode === "trainer") {
+      new Chart(document.getElementById("examResultChart"), {
+        type: "doughnut",
+        data: {
+          labels: data.exam_results.labels,
+          datasets: [{ data: data.exam_results.values, backgroundColor: ["#059669", "#dc2626"] }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom" } } }
+      });
+    }
+
+    new Chart(document.getElementById("coursesChart"), {
+      type: "bar",
+      data: {
+        labels: data.top_courses.labels,
+        datasets: [{ label: "Enrollments", data: data.top_courses.values, backgroundColor: "#2563eb", borderRadius: 4 }]
+      },
+      options: {
+        indexAxis: "y",
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: { x: { beginAtZero: true, ticks: { precision: 0 } } }
+      }
+    });
+
+    new Chart(document.getElementById("statusChart"), {
+      type: "doughnut",
+      data: {
+        labels: data.enrollment_status.labels,
+        datasets: [{ data: data.enrollment_status.values, backgroundColor: palette }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom" } } }
+    });
+  })();
+</script>
+{% endblock %}

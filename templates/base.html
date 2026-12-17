@@ -43,6 +43,9 @@
         {% endif %}
         <a href="{% url 'certificates:certificate_list' %}" class="{% if request.resolver_match.app_name == 'certificates' %}active{% endif %}">Certificates</a>
         <a href="{% url 'students:course_tracker' %}" class="{% if request.resolver_match.url_name == 'course_tracker' %}active{% endif %}">Course Tracker</a>
+        {% if request.user.is_manager or request.user.is_counsellor or request.user.is_trainer %}
+        <a href="{% url 'reports:hub' %}" class="{% if request.resolver_match.app_name == 'reports' %}active{% endif %}">Reports</a>
+        {% endif %}
       </div>
     </div>
 

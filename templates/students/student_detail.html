@@ -253,8 +253,8 @@
           </td>
           <td style="font-size:0.84rem;">{{ ex.practical_topic }}</td>
           <td style="font-size:0.84rem;">
-            T: <strong>{{ ex.theory_marks|default:"—" }}</strong>/{{ ex.session.exam_type.max_theory_marks }} |
-            P: <strong>{{ ex.practical_marks|default:"—" }}</strong>/{{ ex.session.exam_type.max_practical_marks }}
+            T: <strong>{{ ex.theory_marks|default:"—" }}</strong>/{{ ex.exam_type.max_theory_marks }} |
+            P: <strong>{{ ex.practical_marks|default:"—" }}</strong>/{{ ex.exam_type.max_practical_marks }}
             {% if ex.total_marks is not None %}
               <br><strong>{{ ex.total_marks }}/100</strong>
               <span class="badge {% if ex.is_passed %}badge-active{% else %}badge-inactive{% endif %}">{{ ex.grade }}</span>

@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% block title %}Overdue Fee Installments (Manager){% endblock %}
+
+{% block extra_css %}
+<style>
+  .aging-amber  { background:#fffbeb; color:#92400e; border:1px solid #fcd34d; }
+  .aging-orange { background:#fff7ed; color:#9a3412; border:1px solid #fdba74; }
+  .aging-red    { background:#fef2f2; color:#991b1b; border:1px solid #fca5a5; }
+  .aging-green  { background:#ecfdf5; color:#065f46; border:1px solid #a7f3d0; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Overdue &amp; Upcoming Fee Installments</h1>
+    <p class="page-subtitle">As of <strong>{{ today|date:"d M Y" }}</strong> &bull; Manager-only receivables follow-up register.</p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'reports:finance' %}" class="btn btn-outline">Financial Summary</a>
+    <a href="?scope={{ scope }}&aging={{ aging }}&counsellor={{ selected_counsellor }}&q={{ q|urlencode }}&export=csv"
+       class="btn btn-primary">
+      Export CSV
+    </a>
+  </div>
+</div>
+
+<!-- Scope Tabs -->
+<div class="action-bar" style="margin-bottom:14px;">
+  <a href="?scope=overdue&counsellor={{ selected_counsellor }}&q={{ q|urlencode }}"
+     class="btn btn-sm {% if scope == 'overdue' %}btn-primary{% else %}btn-outline{% endif %}">
+    Overdue Only
+  </a>
+  <a href="{% url 'reports:hub' %}" class="btn btn-outline">&larr; Reports Hub</a>
+  <a href="?scope=upcoming&counsellor={{ selected_counsellor }}&q={{ q|urlencode }}"
+     class="btn btn-sm {% if scope == 'upcoming' %}btn-dark{% else %}btn-outline{% endif %}">
+    Upcoming (Next 7 Days)
+  </a>
+  <a href="?scope=all_unpaid&counsellor={{ selected_counsellor }}&q={{ q|urlencode }}"
+     class="btn btn-sm {% if scope == 'all_unpaid' %}btn-dark{% else %}btn-outline{% endif %}">
+    All Unpaid Schedules
+  </a>
+</div>
+
+<!-- KPI & Aging Cards -->
+<div class="card-grid" style="margin-bottom:20px;">
+  <div class="card" style="border-top:4px solid #d32017;">
+    <small style="color:#4b5563;">Total Amount Shown ({{ summary.installment_count }} installments)</small>
+    <h2 style="margin-top:4px; color:#d32017;">&#8377;{{ summary.total_due_amount|floatformat:2 }}</h2>
+    <small style="color:#4b5563;">Across {{ summary.student_count }} active student(s)</small>
+  </div>
+  <div class="card">
+    <small style="color:#92400e; font-weight:700;">1&ndash;7 Days Overdue</small>
+    <h2 style="margin-top:4px;">{{ summary.buckets.1_7 }}</h2>
+  </div>
+  <div class="card">
+    <small style="color:#9a3412; font-weight:700;">8&ndash;30 Days Overdue</small>
+    <h2 style="margin-top:4px;">{{ summary.buckets.8_30 }}</h2>
+  </div>
+  <div class="card">
+    <small style="color:#991b1b; font-weight:700;">30+ Days Overdue (Priority)</small>
+    <h2 style="margin-top:4px; color:#dc2626;">{{ summary.buckets.30_plus }}</h2>
+  </div>
+</div>
+
+<!-- Filters -->
+<form method="get" class="filter-bar" style="align-items:flex-end;">
+  <input type="hidden" name="scope" value="{{ scope }}">
+  <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Search student name or mobile...">
+
+  {% if scope == 'overdue' %}
+    <select name="aging" class="form-control">
+      <option value="">All Aging Buckets</option>
+      <option value="1_7" {% if aging == '1_7' %}selected{% endif %}>1&ndash;7 Days Overdue</option>
+      <option value="8_30" {% if aging == '8_30' %}selected{% endif %}>8&ndash;30 Days Overdue</option>
+      <option value="30_plus" {% if aging == '30_plus' %}selected{% endif %}>30+ Days Overdue</option>
+    </select>
+  {% endif %}
+
+  <select name="counsellor" class="form-control">
+    <option value="">All Counsellors</option>
+    {% for u in counsellors %}
+      <option value="{{ u.pk }}" {% if selected_counsellor == u.pk|stringformat:"s" %}selected{% endif %}>
+        {{ u.get_full_name|default:u.username }}
+      </option>
+    {% endfor %}
+  </select>
+
+  <button type="submit" class="btn btn-dark">Filter</button>
+  <a href="{% url 'reports:overdue' %}" class="btn btn-outline">Reset</a>
+</form>
+
+<!-- Main Overdue Table -->
+<div class="table-wrap" style="margin-bottom:26px;">
+  <table>
+    <thead>
+      <tr>
+        <th>Student &amp; Contact</th>
+        <th>Courses &amp; Counsellor</th>
+        <th>Installment</th>
+        <th>Due Date &amp; Aging</th>
+        <th>Due Amount</th>
+        <th>Total Remaining</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+        <tr>
+          <td>
+            <a href="{% url 'students:student_detail' r.student.pk %}" style="font-weight:700; color:#111; text-decoration:none;">
+              {{ r.student.name }}
+            </a>
+            <small style="color:#4b5563;">({{ r.student.short_id }})</small><br>
+            <small style="color:#4b5563;">{{ r.student.mobile_no }}</small>
+          </td>
+          <td style="font-size:0.84rem;">
+            <span class="badge badge-cat">{{ r.courses }}</span><br>
+            <small style="color:#4b5563;">Counsellor: <strong>{{ r.counsellor }}</strong></small>
+          </td>
+          <td style="font-size:0.84rem;">
+            <strong>#{{ r.schedule.schedule_no }}</strong><br>
+            {% if r.schedule.remarks %}<small style="color:#6b7280;">{{ r.schedule.remarks }}</small>{% endif %}
+          </td>
+          <td>
+            <strong>{{ r.schedule.due_date|date:"d M Y" }}</strong><br>
+            <span class="badge aging-{{ r.bucket_color }}">
+              {% if r.days_overdue > 0 %}{{ r.days_overdue }}d overdue ({{ r.bucket_label }}){% else %}{{ r.bucket_label }}{% endif %}
+            </span>
+          </td>
+          <td><strong style="color:#d32017;">&#8377;{{ r.schedule.amount|floatformat:2 }}</strong></td>
+          <td>&#8377;{{ r.remaining_fee|floatformat:2 }}</td>
+          <td>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <a href="{% url 'students:student_detail' r.student.pk %}" class="btn btn-primary btn-sm">Collect Payment</a>
+              {# WhatsApp Reminder action hook plugs in here next #}
+            </div>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7">No installments match this filter.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<!-- Catch-All: Active Students with Balance Due but No Unpaid Schedule -->
+{% if unscheduled_dues %}
+  <h3 style="margin-bottom:8px; color:#991b1b;">Active Students with Unscheduled Fee Balance ({{ unscheduled_dues|length }})</h3>
+  <p style="font-size:0.84rem; color:#4b5563; margin-bottom:10px;">
+    These active students still owe a remaining fee balance, but currently have no pending installment due dates set.
+  </p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Student</th><th>Mobile</th><th>Courses &amp; Counsellor</th><th>Remaining Fee</th><th>Action</th></tr></thead>
+      <tbody>
+        {% for u in unscheduled_dues %}
+          <tr>
+            <td><strong>{{ u.student.name }}</strong> ({{ u.student.short_id }})</td>
+            <td>{{ u.student.mobile_no }}</td>
+            <td>{{ u.courses }} &bull; {{ u.counsellor }}</td>
+            <td><strong style="color:#d32017;">&#8377;{{ u.remaining_fee|floatformat:2 }}</strong></td>
+            <td><a href="{% url 'students:student_detail' u.student.pk %}" class="btn btn-outline btn-sm">Set Schedule / Collect</a></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endif %}
+{% endblock %}
