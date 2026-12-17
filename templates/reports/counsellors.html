@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% block title %}Counsellor Performance Report{% endblock %}
+
+{% block extra_css %}
+<style>
+  .chart-card { background:#fff; border:1px solid #e5e7eb; border-radius:10px; padding:16px 18px; }
+  .chart-card h3 { font-size:0.96rem; margin:0 0 10px; }
+  .chart-box { position:relative; height:260px; width:100%; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Counsellor Performance Report</h1>
+    <p class="page-subtitle">
+      Admissions, collections (<strong>{{ start_date|date:"d M Y" }}</strong> to <strong>{{ end_date|date:"d M Y" }}</strong>),
+      pending receivables, overdue dues, and lifetime fee recovery %.
+    </p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'reports:hub' %}" class="btn btn-outline">&larr; Reports Hub</a>
+    <a href="?start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}&counsellor={{ selected_counsellor }}&export=csv" class="btn btn-primary">Export CSV</a>
+  </div>
+</div>
+
+<!-- Quick Presets -->
+<div class="action-bar" style="margin-bottom:14px;">
+  <a href="?preset=today&counsellor={{ selected_counsellor }}" class="btn btn-sm {% if preset == 'today' %}btn-dark{% else %}btn-outline{% endif %}">Today</a>
+  <a href="?preset=week&counsellor={{ selected_counsellor }}" class="btn btn-sm {% if preset == 'week' %}btn-dark{% else %}btn-outline{% endif %}">This Week</a>
+  <a href="?preset=month&counsellor={{ selected_counsellor }}" class="btn btn-sm {% if preset == 'month' %}btn-dark{% else %}btn-outline{% endif %}">This Month</a>
+  <a href="?preset=year&counsellor={{ selected_counsellor }}" class="btn btn-sm {% if preset == 'year' %}btn-dark{% else %}btn-outline{% endif %}">This Year</a>
+</div>
+
+<form method="get" class="filter-bar" style="align-items:flex-end;">
+  <div><label class="form-label">From Date</label><input type="date" name="start_date" value="{{ start_date|date:'Y-m-d' }}" class="form-control"></div>
+  <div><label class="form-label">To Date</label><input type="date" name="end_date" value="{{ end_date|date:'Y-m-d' }}" class="form-control"></div>
+  {% if is_manager %}
+    <div>
+      <label class="form-label">Counsellor</label>
+      <select name="counsellor" class="form-control">
+        <option value="">All Counsellors</option>
+        {% for u in counsellors %}
+          <option value="{{ u.pk }}" {% if selected_counsellor == u.pk|stringformat:"s" %}selected{% endif %}>{{ u.get_full_name|default:u.username }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  {% endif %}
+  <button type="submit" class="btn btn-dark">Apply</button>
+  <a href="{% url 'reports:counsellors' %}" class="btn btn-outline">Reset</a>
+</form>
+
+<!-- Top KPIs -->
+<div class="card-grid" style="margin-bottom:22px;">
+  <div class="card" style="border-top:4px solid #2563eb;">
+    <small style="color:#4b5563;">Admissions (Selected Period)</small>
+    <h2 style="margin-top:4px;">{{ totals.admissions_in_range }}</h2>
+    <small style="color:#4b5563;">Total Active Portfolio: {{ totals.active_students }}</small>
+  </div>
+  <div class="card" style="border-top:4px solid #059669;">
+    <small style="color:#4b5563;">Collected (Selected Period)</small>
+    <h2 style="margin-top:4px; color:#065f46;">&#8377;{{ totals.collected_range|floatformat:2 }}</h2>
+  </div>
+  <div class="card" style="border-top:4px solid #d32017;">
+    <small style="color:#4b5563;">Pending Receivables (Active)</small>
+    <h2 style="margin-top:4px; color:#d32017;">&#8377;{{ totals.remaining_receivables|floatformat:2 }}</h2>
+    <small style="color:#4b5563;">Overdue Now: &#8377;{{ totals.overdue_amount|floatformat:0 }}</small>
+  </div>
+  <div class="card">
+    <small style="color:#4b5563;">Overall Fee Recovery %</small>
+    <h2 style="margin-top:4px; color:#065f46;">{{ totals.overall_recovery_pct }}%</h2>
+  </div>
+</div>
+
+<!-- Interactive Charts -->
+<div class="card-grid" style="margin-bottom:24px;">
+  <div class="chart-card">
+    <h3>Collected (Period) vs. Pending Receivables (&#8377;)</h3>
+    <div class="chart-box"><canvas id="counsellorFinanceChart"></canvas></div>
+  </div>
+  <div class="chart-card">
+    <h3>Admissions (Period) &amp; Recovery %</h3>
+    <div class="chart-box"><canvas id="counsellorRecoveryChart"></canvas></div>
+  </div>
+</div>
+
+<!-- Table -->
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Counsellor</th>
+        <th>Admissions (Period)</th>
+        <th>Active Students</th>
+        <th>Collected (Main + Exam)</th>
+        <th>Pending Receivables</th>
+        <th>Overdue Dues</th>
+        <th>Recovery %</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+        <tr>
+          <td><strong>{{ r.name }}</strong></td>
+          <td><strong>{{ r.admissions_in_range }}</strong></td>
+          <td>{{ r.active_students }} <small style="color:#6b7280;">/ {{ r.total_students }}</small></td>
+          <td>
+            <strong style="color:#065f46;">&#8377;{{ r.collected_range|floatformat:2 }}</strong><br>
+            <small style="color:#4b5563;">Main: &#8377;{{ r.collected_main_range|floatformat:0 }} &bull; Exam: &#8377;{{ r.collected_exam_range|floatformat:0 }}</small>
+          </td>
+          <td><strong style="color:#d32017;">&#8377;{{ r.remaining_receivables|floatformat:2 }}</strong></td>
+          <td>
+            {% if r.overdue_count > 0 %}
+              <span class="badge badge-inactive">{{ r.overdue_count }} (&#8377;{{ r.overdue_amount|floatformat:0 }})</span>
+            {% else %}
+              <span style="color:#065f46;">Clear</span>
+            {% endif %}
+          </td>
+          <td><span class="badge {% if r.recovery_pct >= 80 %}badge-active{% elif r.recovery_pct >= 50 %}badge-center{% else %}badge-inactive{% endif %}">{{ r.recovery_pct }}%</span></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7">No counsellor records match this filter.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{{ charts_data|json_script:"counsellor-charts-data" }}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>
+  (function () {
+    const data = JSON.parse(document.getElementById("counsellor-charts-data").textContent);
+    new Chart(document.getElementById("counsellorFinanceChart"), {
+      type: "bar",
+      data: {
+        labels: data.labels,
+        datasets: [
+          { label: "Collected (Period ₹)", data: data.collected, backgroundColor: "#059669", borderRadius: 4 },
+          { label: "Pending Receivables (₹)", data: data.pending, backgroundColor: "#dc2626", borderRadius: 4 }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true } } }
+    });
+
+    new Chart(document.getElementById("counsellorRecoveryChart"), {
+      type: "bar",
+      data: {
+        labels: data.labels,
+        datasets: [
+          { label: "Recovery %", data: data.recovery_pct, backgroundColor: "#2563eb", borderRadius: 4, yAxisID: "y" },
+          { label: "Admissions", data: data.admissions, backgroundColor: "#d97706", borderRadius: 4, yAxisID: "y1" }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          y: { beginAtZero: true, max: 100, position: "left", title: { display: true, text: "Recovery %" } },
+          y1: { beginAtZero: true, position: "right", grid: { drawOnChartArea: false }, ticks: { precision: 0 }, title: { display: true, text: "Admissions" } }
+        }
+      }
+    });
+  })();
+</script>
+{% endblock %}

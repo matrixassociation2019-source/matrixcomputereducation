@@ -1,0 +1,239 @@
+{% extends "base.html" %}
+{% block title %}Courses &amp; Batches Utilization{% endblock %}
+
+{% block extra_css %}
+<style>
+  .chart-card { background:#fff; border:1px solid #e5e7eb; border-radius:10px; padding:16px 18px; }
+  .chart-card h3 { font-size:0.96rem; margin:0 0 10px; }
+  .chart-box { position:relative; height:260px; width:100%; }
+  .util-bar { height:8px; background:#e5e7eb; border-radius:99px; overflow:hidden; margin-top:4px; }
+  .util-fill { height:100%; border-radius:99px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Courses &amp; Batches Utilization</h1>
+    <p class="page-subtitle">Course completion/dropout rates, batch seat utilization &amp; free slots, and enrolled student directory.</p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'reports:hub' %}" class="btn btn-outline">&larr; Reports Hub</a>
+    <a href="?course={{ selected_course }}&center={{ selected_center }}&status={{ selected_status }}&q={{ q|urlencode }}&export=courses_csv" class="btn btn-outline">Courses CSV</a>
+    <a href="?course={{ selected_course }}&center={{ selected_center }}&export=batches_csv" class="btn btn-outline">Batches CSV</a>
+    <a href="?course={{ selected_course }}&center={{ selected_center }}&status={{ selected_status }}&q={{ q|urlencode }}&export=enrolled_csv" class="btn btn-primary">Enrolled List CSV</a>
+  </div>
+</div>
+
+<!-- Filters -->
+<form method="get" class="filter-bar" style="align-items:flex-end;">
+  <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Search student or course...">
+  <select name="course" class="form-control">
+    <option value="">All Courses</option>
+    {% for c in courses %}
+      <option value="{{ c.pk }}" {% if selected_course == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.code }} — {{ c.name }}</option>
+    {% endfor %}
+  </select>
+  <select name="center" class="form-control">
+    <option value="">All Centers</option>
+    {% for c in centers %}
+      <option value="{{ c.pk }}" {% if selected_center == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>
+    {% endfor %}
+  </select>
+  <select name="status" class="form-control">
+    <option value="">All Enrollment Statuses</option>
+    {% for val, label in status_choices %}
+      <option value="{{ val }}" {% if selected_status == val %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit" class="btn btn-dark">Filter</button>
+  <a href="{% url 'reports:courses_batches' %}" class="btn btn-outline">Reset</a>
+</form>
+
+<!-- Top KPIs -->
+<div class="card-grid" style="margin-bottom:22px;">
+  <div class="card" style="border-top:4px solid #2563eb;">
+    <small style="color:#4b5563;">Total Enrollments (Active)</small>
+    <h2 style="margin-top:4px;">{{ summary.total_enrollments }} <small style="font-size:0.9rem; color:#2563eb;">({{ summary.active_enrollments }} Active)</small></h2>
+  </div>
+  <div class="card" style="border-top:4px solid #059669;">
+    <small style="color:#4b5563;">Completion Rate</small>
+    <h2 style="margin-top:4px; color:#065f46;">{{ summary.completion_rate }}%</h2>
+  </div>
+  <div class="card" style="border-top:4px solid #dc2626;">
+    <small style="color:#4b5563;">Dropout Rate</small>
+    <h2 style="margin-top:4px; color:#dc2626;">{{ summary.dropout_rate }}%</h2>
+  </div>
+  <div class="card" style="border-top:4px solid #d97706;">
+    <small style="color:#4b5563;">Batch Seat Utilization</small>
+    <h2 style="margin-top:4px;">{{ summary.overall_utilization }}%</h2>
+    <small style="color:#4b5563;">Occupied: {{ summary.occupied_seats }} / {{ summary.total_seats }} &bull; Free Slots: <strong>{{ summary.free_slots }}</strong></small>
+  </div>
+</div>
+
+<!-- Interactive Charts -->
+<div class="card-grid" style="margin-bottom:24px;">
+  <div class="chart-card">
+    <h3>Course Enrollment Outcome (Active / Completed / Dropped)</h3>
+    <div class="chart-box"><canvas id="courseOutcomeChart"></canvas></div>
+  </div>
+  <div class="chart-card">
+    <h3>Batch Seat Occupancy vs. Free Slots</h3>
+    <div class="chart-box"><canvas id="batchSeatChart"></canvas></div>
+  </div>
+</div>
+
+<!-- Section 1: Course Completion & Dropout Table -->
+<h3 style="margin-bottom:10px;">1. Course Completion &amp; Dropout Rates</h3>
+<div class="table-wrap" style="margin-bottom:26px;">
+  <table>
+    <thead>
+      <tr>
+        <th>Course</th>
+        <th>Total</th>
+        <th>Active</th>
+        <th>Pending / Hold</th>
+        <th>Completed</th>
+        <th>Dropped</th>
+        <th>Completion %</th>
+        <th>Dropout %</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in course_rows %}
+        <tr>
+          <td><span class="badge badge-cat">{{ r.code }}</span> <strong>{{ r.name }}</strong></td>
+          <td><strong>{{ r.total }}</strong></td>
+          <td>{{ r.active }}</td>
+          <td>{{ r.pending }} / {{ r.on_hold }}</td>
+          <td style="color:#065f46;"><strong>{{ r.completed }}</strong></td>
+          <td style="color:#dc2626;">{{ r.dropped }}</td>
+          <td><strong>{{ r.completion_rate }}%</strong></td>
+          <td><span class="badge {% if r.dropout_rate > 20 %}badge-inactive{% else %}badge-global{% endif %}">{{ r.dropout_rate }}%</span></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="8">No course enrollment records found.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<!-- Section 2: Batch Seat Utilization -->
+<h3 style="margin-bottom:10px;">2. Batch Seat Utilization &amp; Free Slots</h3>
+<div class="table-wrap" style="margin-bottom:26px;">
+  <table>
+    <thead>
+      <tr>
+        <th>Batch &amp; Timing</th>
+        <th>Center</th>
+        <th>Seat Capacity</th>
+        <th>Occupied (Active)</th>
+        <th>Free Slots</th>
+        <th style="min-width:160px;">Utilization %</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for b in batch_rows %}
+        <tr>
+          <td><strong>{{ b.name }}</strong><br><small style="color:#4b5563;">{{ b.timing }}</small></td>
+          <td>{{ b.center }}</td>
+          <td>{{ b.capacity|default:"Not Set" }}</td>
+          <td><strong>{{ b.occupied }}</strong></td>
+          <td>
+            {% if b.free_slots is not None %}
+              <span class="badge {% if b.free_slots == 0 %}badge-inactive{% else %}badge-active{% endif %}">{{ b.free_slots }} Free</span>
+            {% else %}
+              —
+            {% endif %}
+          </td>
+          <td>
+            {% if b.util_pct is not None %}
+              <strong>{{ b.util_pct }}%</strong>{% if b.is_overbooked %} <span class="badge badge-inactive">Overbooked</span>{% endif %}
+              <div class="util-bar">
+                <div class="util-fill" style="width:{% if b.util_pct > 100 %}100{% else %}{{ b.util_pct }}{% endif %}%; background:{% if b.util_pct >= 90 %}#dc2626{% elif b.util_pct >= 70 %}#d97706{% else %}#059669{% endif %};"></div>
+              </div>
+            {% else %}
+              —
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6">No active batches found.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<!-- Section 3: Enrolled Students Course List -->
+<h3 style="margin-bottom:10px;">3. Enrolled Students Course List <small style="font-weight:400; color:#4b5563;">(Showing {{ enrolled_list|length }} of {{ enrolled_total }})</small></h3>
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Student</th>
+        <th>Course</th>
+        <th>Center &amp; Batch</th>
+        <th>Trainer</th>
+        <th>Status</th>
+        <th>Start &rarr; Expected End</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for sc in enrolled_list %}
+        <tr>
+          <td>
+            <a href="{% url 'students:student_detail' sc.student.pk %}" style="font-weight:700; color:#111; text-decoration:none;">
+              {{ sc.student.name }}
+            </a>
+            <small style="color:#4b5563;">({{ sc.student.short_id }})</small>
+          </td>
+          <td><span class="badge badge-cat">{{ sc.course.code }}</span> {{ sc.course.name }}</td>
+          <td style="font-size:0.84rem;">
+            {% if sc.center %}{{ sc.center.name }}{% else %}Center TBD{% endif %} &bull;
+            {% if sc.batch %}{{ sc.batch.name }}{% else %}Batch TBD{% endif %}
+          </td>
+          <td>{% if sc.trainer %}{{ sc.trainer.get_full_name|default:sc.trainer.username }}{% else %}Unassigned{% endif %}</td>
+          <td><span class="badge {% if sc.status == 'COMPLETED' %}badge-active{% elif sc.status == 'DROPPED' %}badge-inactive{% else %}badge-center{% endif %}">{{ sc.get_status_display }}</span></td>
+          <td style="font-size:0.84rem;">
+            {% if sc.start_date %}{{ sc.start_date|date:"d M Y" }} &rarr; {{ sc.expected_end_date|date:"d M Y" }}{% else %}Not started{% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6">No enrolled courses match the selected filters.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{{ charts_data|json_script:"academics-charts-data" }}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>
+  (function () {
+    const data = JSON.parse(document.getElementById("academics-charts-data").textContent);
+    new Chart(document.getElementById("courseOutcomeChart"), {
+      type: "bar",
+      data: {
+        labels: data.courses.labels,
+        datasets: [
+          { label: "Active", data: data.courses.active, backgroundColor: "#2563eb", borderRadius: 4 },
+          { label: "Completed", data: data.courses.completed, backgroundColor: "#059669", borderRadius: 4 },
+          { label: "Dropped", data: data.courses.dropped, backgroundColor: "#dc2626", borderRadius: 4 }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } } } }
+    });
+
+    new Chart(document.getElementById("batchSeatChart"), {
+      type: "bar",
+      data: {
+        labels: data.batches.labels,
+        datasets: [
+          { label: "Occupied Seats", data: data.batches.occupied, backgroundColor: "#d97706", borderRadius: 4 },
+          { label: "Free Slots", data: data.batches.free, backgroundColor: "#10b981", borderRadius: 4 }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } } } }
+    });
+  })();
+</script>
+{% endblock %}

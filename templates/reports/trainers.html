@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% block title %}Trainer Performance Report{% endblock %}
+
+{% block extra_css %}
+<style>
+  .chart-card { background:#fff; border:1px solid #e5e7eb; border-radius:10px; padding:16px 18px; }
+  .chart-card h3 { font-size:0.96rem; margin:0 0 10px; }
+  .chart-box { position:relative; height:260px; width:100%; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Trainer Performance Report</h1>
+    <p class="page-subtitle">Active vs. completed students, student attendance rate, exam pass rate, and &#8377;250 exam fee settlement.</p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'reports:hub' %}" class="btn btn-outline">&larr; Reports Hub</a>
+    <a href="{% url 'exams:fee_settlement' %}" class="btn btn-outline">Record &#8377;250 Handover</a>
+    <a href="?trainer={{ selected_trainer }}&start_date={{ start_date }}&end_date={{ end_date }}&export=csv" class="btn btn-primary">Export CSV</a>
+  </div>
+</div>
+
+<!-- Filters -->
+<form method="get" class="filter-bar" style="align-items:flex-end;">
+  {% if is_manager %}
+    <div>
+      <label class="form-label">Trainer</label>
+      <select name="trainer" class="form-control">
+        <option value="">All Trainers</option>
+        {% for t in trainers %}
+          <option value="{{ t.pk }}" {% if selected_trainer == t.pk|stringformat:"s" %}selected{% endif %}>
+            {{ t.get_full_name|default:t.username }}
+          </option>
+        {% endfor %}
+      </select>
+    </div>
+  {% endif %}
+  <div>
+    <label class="form-label">From Date (Att. / Exam / Fee)</label>
+    <input type="date" name="start_date" value="{{ start_date }}" class="form-control">
+  </div>
+  <div>
+    <label class="form-label">To Date</label>
+    <input type="date" name="end_date" value="{{ end_date }}" class="form-control">
+  </div>
+  <button type="submit" class="btn btn-dark">Apply</button>
+  <a href="{% url 'reports:trainers' %}" class="btn btn-outline">Reset</a>
+</form>
+
+<!-- Top KPIs -->
+<div class="card-grid" style="margin-bottom:22px;">
+  <div class="card" style="border-top:4px solid #2563eb;">
+    <small style="color:#4b5563;">Active vs. Completed Courses</small>
+    <h2 style="margin-top:4px;">{{ totals.active }} <small style="font-size:0.9rem; color:#059669;">/ {{ totals.completed }} Done</small></h2>
+  </div>
+  <div class="card" style="border-top:4px solid #059669;">
+    <small style="color:#4b5563;">Overall Exam Pass Rate</small>
+    <h2 style="margin-top:4px; color:#065f46;">{{ totals.avg_pass_rate }}%</h2>
+    <small style="color:#4b5563;">{{ totals.exams_passed }} passed / {{ totals.exams_total }} graded</small>
+  </div>
+  <div class="card">
+    <small style="color:#4b5563;">Avg. Student Attendance Rate</small>
+    <h2 style="margin-top:4px;">{{ totals.avg_attendance_rate }}%</h2>
+    <small style="color:#4b5563;">{{ totals.att_present }} / {{ totals.att_total }} marked</small>
+  </div>
+  <div class="card" style="border-top:4px solid #d32017;">
+    <small style="color:#4b5563;">&#8377;250 Fee Pending with Trainers</small>
+    <h2 style="margin-top:4px; color:{% if totals.fee_pending > 0 %}#d32017{% else %}#065f46{% endif %};">&#8377;{{ totals.fee_pending|floatformat:2 }}</h2>
+    <small style="color:#4b5563;">Taken: &#8377;{{ totals.fee_taken|floatformat:0 }} &bull; Given: &#8377;{{ totals.fee_given|floatformat:0 }}</small>
+  </div>
+</div>
+
+<!-- Interactive Charts -->
+<div class="card-grid" style="margin-bottom:24px;">
+  <div class="chart-card">
+    <h3>Active vs. Completed Students by Trainer</h3>
+    <div class="chart-box"><canvas id="trainerStudentsChart"></canvas></div>
+  </div>
+  <div class="chart-card">
+    <h3>Attendance Rate % vs. Exam Pass Rate %</h3>
+    <div class="chart-box"><canvas id="trainerRatesChart"></canvas></div>
+  </div>
+</div>
+
+<!-- Detailed Table -->
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Trainer</th>
+        <th>Active / Completed</th>
+        <th>Overdue Courses</th>
+        <th>Student Attendance</th>
+        <th>Exam Pass Rate</th>
+        <th>&#8377;250 Taken</th>
+        <th>Given to Mgr</th>
+        <th>Pending</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+        <tr>
+          <td><strong>{{ r.name }}</strong></td>
+          <td>
+            <span class="badge badge-center">{{ r.active }} Active</span>
+            <span class="badge badge-active">{{ r.completed }} Done</span>
+          </td>
+          <td>
+            {% if r.overdue_courses > 0 %}
+              <span class="badge badge-inactive">{{ r.overdue_courses }} Overdue</span>
+            {% else %}
+              <span style="color:#065f46;">0</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if r.attendance_rate is not None %}
+              <strong>{{ r.attendance_rate }}%</strong>
+              <small style="color:#6b7280;">({{ r.att_present }}/{{ r.att_total }})</small>
+            {% else %}
+              <span style="color:#6b7280;">No records</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if r.pass_rate is not None %}
+              <strong>{{ r.pass_rate }}%</strong>
+              <small style="color:#6b7280;">({{ r.exams_passed }}/{{ r.exams_total }})</small>
+            {% else %}
+              <span style="color:#6b7280;">No graded exams</span>
+            {% endif %}
+          </td>
+          <td>&#8377;{{ r.fee_taken|floatformat:0 }} <small style="color:#6b7280;">({{ r.fee_students }})</small></td>
+          <td style="color:#065f46;">&#8377;{{ r.fee_given|floatformat:0 }}</td>
+          <td>
+            <strong style="color:{% if r.fee_pending > 0 %}#d32017{% else %}#065f46{% endif %};">
+              &#8377;{{ r.fee_pending|floatformat:2 }}
+            </strong>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="8">No trainer performance records found for this filter.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{{ charts_data|json_script:"trainer-charts-data" }}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>
+  (function () {
+    const data = JSON.parse(document.getElementById("trainer-charts-data").textContent);
+    new Chart(document.getElementById("trainerStudentsChart"), {
+      type: "bar",
+      data: {
+        labels: data.labels,
+        datasets: [
+          { label: "Active", data: data.active, backgroundColor: "#2563eb", borderRadius: 4 },
+          { label: "Completed", data: data.completed, backgroundColor: "#059669", borderRadius: 4 }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+    });
+
+    new Chart(document.getElementById("trainerRatesChart"), {
+      type: "bar",
+      data: {
+        labels: data.labels,
+        datasets: [
+          { label: "Attendance Rate (%)", data: data.attendance_rate, backgroundColor: "#d97706", borderRadius: 4 },
+          { label: "Exam Pass Rate (%)", data: data.pass_rate, backgroundColor: "#059669", borderRadius: 4 }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 100 } } }
+    });
+  })();
+</script>
+{% endblock %}

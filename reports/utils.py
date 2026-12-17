@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.db import models
 from django.http import HttpResponse
 from accounts.models import RoleChoices
-
+from django.apps import apps
 
 def resolve_field(model, *candidates):
     """Safely resolves field names across minor schema variations."""
@@ -88,3 +88,116 @@ def get_reports_allowed_roles() -> list[str]:
     if hasattr(RoleChoices, "TELECALLER"):
         roles.append(RoleChoices.TELECALLER)
     return roles
+
+
+def get_attendance_rates(student_ids=None, start_date=None, end_date=None):
+    """
+    Schema-resilient attendance calculator.
+    Returns (by_student_id, by_enrollment_id) where each value is:
+    {"present": int, "total": int, "rate": float | None}.
+    """
+    att_model = None
+    for app_label, model_name in (
+        ("attendance", "StudentAttendance"),
+        ("attendance", "Attendance"),
+        ("attendance", "AttendanceRecord"),
+        ("students", "StudentAttendance"),
+    ):
+        try:
+            att_model = apps.get_model(app_label, model_name)
+            break
+        except LookupError:
+            continue
+
+    if att_model is None:
+        return {}, {}
+
+    date_field = resolve_field(att_model, "date", "attendance_date", "marked_date", "created_at")
+    sc_field = resolve_field(att_model, "student_course", "enrollment")
+    student_field = resolve_field(att_model, "student")
+    status_field = resolve_field(att_model, "status")
+    bool_field = resolve_field(att_model, "is_present", "present")
+
+    qs = att_model.objects.all()
+    if sc_field:
+        qs = qs.select_related(sc_field)
+    if student_ids:
+        if student_field:
+            qs = qs.filter(**{f"{student_field}_id__in": student_ids})
+        elif sc_field:
+            qs = qs.filter(**{f"{sc_field}__student_id__in": student_ids})
+
+    if date_field:
+        is_dt = isinstance(att_model._meta.get_field(date_field), models.DateTimeField)
+        lookup = f"{date_field}__date" if is_dt else date_field
+        if start_date:
+            qs = qs.filter(**{f"{lookup}__gte": start_date})
+        if end_date:
+            qs = qs.filter(**{f"{lookup}__lte": end_date})
+
+    present_tokens = {"PRESENT", "P", "LATE", "HALF_DAY"}
+    ignore_tokens = {"HOLIDAY", "OFF", "CANCELLED"}
+
+    by_student = {}
+    by_enrollment = {}
+
+    for rec in qs:
+        if status_field:
+            val = str(getattr(rec, status_field) or "").upper()
+            if val in ignore_tokens:
+                continue
+            is_present = val in present_tokens
+        elif bool_field:
+            is_present = bool(getattr(rec, bool_field))
+        else:
+            continue
+
+        sc_id = getattr(rec, f"{sc_field}_id", None) if sc_field else None
+        st_id = getattr(rec, f"{student_field}_id", None) if student_field else None
+        if st_id is None and sc_field:
+            sc_obj = getattr(rec, sc_field, None)
+            st_id = getattr(sc_obj, "student_id", None)
+
+        if st_id is not None:
+            entry = by_student.setdefault(st_id, {"present": 0, "total": 0})
+            entry["total"] += 1
+            if is_present:
+                entry["present"] += 1
+
+        if sc_id is not None:
+            entry = by_enrollment.setdefault(sc_id, {"present": 0, "total": 0})
+            entry["total"] += 1
+            if is_present:
+                entry["present"] += 1
+
+    for bucket in (by_student, by_enrollment):
+        for entry in bucket.values():
+            entry["rate"] = round((entry["present"] / entry["total"]) * 100, 1) if entry["total"] else None
+
+    return by_student, by_enrollment
+
+
+def get_student_fee_totals(student):
+    """Safely computes (total_fee, paid_fee, remaining_fee) across Student schemas."""
+    remaining = getattr(student, "remaining_fee", None) or Decimal("0.00")
+    total = None
+    for attr in ("total_fee", "final_fee", "net_fee", "course_fee", "payable_fee"):
+        val = getattr(student, attr, None)
+        if val is not None:
+            total = Decimal(str(val))
+            break
+    paid = None
+    for attr in ("paid_fee", "total_paid", "amount_paid", "fee_paid"):
+        val = getattr(student, attr, None)
+        if val is not None:
+            paid = Decimal(str(val))
+            break
+
+    if total is None and paid is not None:
+        total = paid + remaining
+    elif paid is None and total is not None:
+        paid = max(total - remaining, Decimal("0.00"))
+    elif total is None and paid is None:
+        total = remaining
+        paid = Decimal("0.00")
+    return total, paid, remaining

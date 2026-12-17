@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% block title %}Student Master Report{% endblock %}
+
+{% block extra_css %}
+<style>
+  .chart-card { background:#fff; border:1px solid #e5e7eb; border-radius:10px; padding:16px 18px; }
+  .chart-card h3 { font-size:0.94rem; margin:0 0 10px; }
+  .chart-box { position:relative; height:220px; width:100%; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Student Master Report</h1>
+    <p class="page-subtitle">Unified register: course deadlines, attendance %, fee balances, exams, and pending certificates.</p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'reports:hub' %}" class="btn btn-outline">&larr; Reports Hub</a>
+    <a href="?status={{ selected_status }}&course={{ selected_course }}&counsellor={{ selected_counsellor }}&trainer={{ selected_trainer }}&flag={{ selected_flag }}&q={{ q|urlencode }}&export=csv"
+       class="btn btn-primary">Export CSV</a>
+  </div>
+</div>
+
+<!-- Clickable Alert KPI Cards -->
+<div class="card-grid" style="margin-bottom:18px;">
+  <a href="{% url 'reports:students' %}" class="card" style="text-decoration:none; color:inherit; border-top:4px solid #2563eb;">
+    <small style="color:#4b5563;">Students Shown (Active)</small>
+    <h2 style="margin-top:4px;">{{ kpis.total_students }} <small style="font-size:0.9rem; color:#2563eb;">({{ kpis.active_students }} Active)</small></h2>
+  </a>
+  <a href="?flag=overdue_course" class="card" style="text-decoration:none; color:inherit; border-top:4px solid #dc2626;">
+    <small style="color:#991b1b;">Overdue Course Deadlines</small>
+    <h2 style="margin-top:4px; color:#dc2626;">{{ kpis.overdue_course_students }}</h2>
+  </a>
+  <a href="?flag=fee_due" class="card" style="text-decoration:none; color:inherit; border-top:4px solid #d97706;">
+    <small style="color:#92400e;">Students with Fee Balance</small>
+    <h2 style="margin-top:4px; color:#92400e;">{{ kpis.fee_due_students }}</h2>
+  </a>
+  <a href="?flag=low_attendance" class="card" style="text-decoration:none; color:inherit; border-top:4px solid #7c3aed;">
+    <small style="color:#5b21b6;">Low Attendance (Below 75%)</small>
+    <h2 style="margin-top:4px;">{{ kpis.low_attendance_students }}</h2>
+  </a>
+  <a href="?flag=cert_pending" class="card" style="text-decoration:none; color:inherit; border-top:4px solid #059669;">
+    <small style="color:#065f46;">Pending Certificates</small>
+    <h2 style="margin-top:4px;">{{ kpis.pending_cert_students }}</h2>
+  </a>
+</div>
+
+<!-- Filters -->
+<form method="get" class="filter-bar" style="align-items:flex-end;">
+  <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Search name or mobile...">
+  <select name="status" class="form-control">
+    <option value="">All Statuses</option>
+    {% for val, label in status_choices %}
+      <option value="{{ val }}" {% if selected_status == val %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <select name="course" class="form-control">
+    <option value="">All Courses</option>
+    {% for c in courses %}
+      <option value="{{ c.pk }}" {% if selected_course == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.code }} — {{ c.name }}</option>
+    {% endfor %}
+  </select>
+  {% if is_manager %}
+    <select name="counsellor" class="form-control">
+      <option value="">All Counsellors</option>
+      {% for u in counsellors %}
+        <option value="{{ u.pk }}" {% if selected_counsellor == u.pk|stringformat:"s" %}selected{% endif %}>{{ u.get_full_name|default:u.username }}</option>
+      {% endfor %}
+    </select>
+    <select name="trainer" class="form-control">
+      <option value="">All Trainers</option>
+      {% for u in trainers %}
+        <option value="{{ u.pk }}" {% if selected_trainer == u.pk|stringformat:"s" %}selected{% endif %}>{{ u.get_full_name|default:u.username }}</option>
+      {% endfor %}
+    </select>
+  {% endif %}
+  <select name="flag" class="form-control">
+    <option value="">All Alert Flags</option>
+    <option value="overdue_course" {% if selected_flag == 'overdue_course' %}selected{% endif %}>Overdue Course Deadline</option>
+    <option value="fee_due" {% if selected_flag == 'fee_due' %}selected{% endif %}>Has Fee Balance</option>
+    <option value="low_attendance" {% if selected_flag == 'low_attendance' %}selected{% endif %}>Attendance Below 75%</option>
+    <option value="cert_pending" {% if selected_flag == 'cert_pending' %}selected{% endif %}>Pending Certificate</option>
+  </select>
+  <button type="submit" class="btn btn-dark">Filter</button>
+  <a href="{% url 'reports:students' %}" class="btn btn-outline">Reset</a>
+</form>
+
+<!-- Interactive Charts -->
+<div class="card-grid" style="margin-bottom:24px;">
+  <div class="chart-card">
+    <h3>Student Status Breakdown</h3>
+    <div class="chart-box"><canvas id="stStatusChart"></canvas></div>
+  </div>
+  <div class="chart-card">
+    <h3>Attendance Health Distribution</h3>
+    <div class="chart-box"><canvas id="stAttendanceChart"></canvas></div>
+  </div>
+  <div class="chart-card">
+    <h3>Certificate Pipeline</h3>
+    <div class="chart-box"><canvas id="stCertChart"></canvas></div>
+  </div>
+</div>
+
+<!-- Master Table -->
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Student &amp; Status</th>
+        <th>Courses &amp; Deadlines</th>
+        <th>Attendance</th>
+        <th>Fees &amp; Overdue</th>
+        <th>Exams &amp; Certificates</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+        <tr>
+          <td>
+            <a href="{% url 'students:student_detail' r.student.pk %}" style="font-weight:700; color:#111; text-decoration:none;">
+              {{ r.student.name }}
+            </a>
+            <small style="color:#4b5563;">({{ r.student.short_id }})</small><br>
+            <small style="color:#4b5563;">{{ r.student.mobile_no }} &bull; {{ r.counsellor }}</small><br>
+            <span class="badge {% if r.student.status == 'ACTIVE' %}badge-active{% else %}badge-global{% endif %}">{{ r.student.get_status_display }}</span>
+          </td>
+          <td style="font-size:0.84rem; max-width:240px;">
+            {{ r.courses_display }}
+            {% if r.has_overdue_course %}
+              <div style="margin-top:4px;"><span class="badge badge-inactive">Course Deadline Overdue</span></div>
+            {% endif %}
+          </td>
+          <td style="font-size:0.84rem;">
+            {% if r.att_rate is not None %}
+              <span class="badge {% if r.is_low_att %}badge-inactive{% else %}badge-active{% endif %}">{{ r.att_rate }}%</span><br>
+              <small style="color:#6b7280;">{{ r.att_present }}/{{ r.att_total }}</small>
+            {% else %}
+              <span style="color:#6b7280;">No records</span>
+            {% endif %}
+          </td>
+          <td style="font-size:0.84rem;">
+            Paid: &#8377;{{ r.paid_fee|floatformat:0 }}<br>
+            {% if r.remaining_fee > 0 %}
+              <strong style="color:#d32017;">Due: &#8377;{{ r.remaining_fee|floatformat:0 }}</strong>
+            {% else %}
+              <span style="color:#065f46; font-weight:600;">Fully Paid</span>
+            {% endif %}
+            {% if r.overdue_fee_amt > 0 %}
+              <br><span class="badge badge-inactive">Overdue: &#8377;{{ r.overdue_fee_amt|floatformat:0 }}</span>
+            {% endif %}
+          </td>
+          <td style="font-size:0.82rem;">
+            Exams Passed: <strong>{{ r.exams_passed }}/{{ r.exams_total }}</strong><br>
+            {% if r.certs_given %}<span class="badge badge-active">Given: {{ r.certs_given }}</span>{% endif %}
+            {% if r.certs_printed %}<span class="badge badge-center">In Class: {{ r.certs_printed }}</span>{% endif %}
+            {% if r.certs_in_progress %}<span class="badge badge-inactive">Pending: {{ r.certs_in_progress }}</span>{% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5">No students match the selected filters.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{{ charts_data|json_script:"student-master-charts" }}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>
+  (function () {
+    const data = JSON.parse(document.getElementById("student-master-charts").textContent);
+    const pieOpts = { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom" } } };
+
+    new Chart(document.getElementById("stStatusChart"), {
+      type: "doughnut",
+      data: { labels: data.status.labels, datasets: [{ data: data.status.values, backgroundColor: ["#059669", "#2563eb", "#d97706", "#dc2626", "#6b7280"] }] },
+      options: pieOpts
+    });
+    new Chart(document.getElementById("stAttendanceChart"), {
+      type: "doughnut",
+      data: { labels: data.attendance.labels, datasets: [{ data: data.attendance.values, backgroundColor: ["#059669", "#d97706", "#dc2626", "#9ca3af"] }] },
+      options: pieOpts
+    });
+    new Chart(document.getElementById("stCertChart"), {
+      type: "doughnut",
+      data: { labels: data.certificates.labels, datasets: [{ data: data.certificates.values, backgroundColor: ["#dc2626", "#d97706", "#059669"] }] },
+      options: pieOpts
+    });
+  })();
+</script>
+{% endblock %}

@@ -111,14 +111,14 @@
 <!-- Report Modules Directory -->
 <h3 style="margin-bottom:12px;">Available Report Modules</h3>
 <div class="card-grid">
-  {% if not is_trainer_only %}
+  {% if is_manager or is_counsellor_only %}
     <a href="{% url 'reports:finance' %}" class="card report-link-card" style="border-left:4px solid #059669;">
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <strong>Financial Summary &amp; Ledger</strong>
         <span class="badge badge-active">Live</span>
       </div>
       <p style="font-size:0.84rem; color:#4b5563; margin:6px 0 0;">
-        Mode-wise &amp; counsellor-wise reconciliation, Main + &#8377;250 Exam Fee ledger, and Excel CSV export.
+        Mode-wise &amp; counsellor-wise reconciliation, Main + &#8377;250 Exam Fees, and CSV export.
       </p>
     </a>
 
@@ -131,39 +131,49 @@
         1&ndash;7, 8&ndash;30, and 30+ day aging buckets, unscheduled balances, and CSV export.
       </p>
     </a>
+
+    <a href="{% url 'reports:counsellors' %}" class="card report-link-card" style="border-left:4px solid #7c3aed;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>Counsellor Performance Report</strong>
+        <span class="badge badge-active">Live</span>
+      </div>
+      <p style="font-size:0.84rem; color:#4b5563; margin:6px 0 0;">
+        Admissions, collections, pending receivables, overdue dues, and recovery %.
+      </p>
+    </a>
   {% endif %}
 
-  <a href="{% url 'exams:fee_settlement' %}" class="card report-link-card" style="border-left:4px solid #2563eb;">
+  {% if is_manager or is_trainer_only %}
+    <a href="{% url 'reports:trainers' %}" class="card report-link-card" style="border-left:4px solid #2563eb;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>Trainer Performance &amp; &#8377;250 Ledger</strong>
+        <span class="badge badge-active">Live</span>
+      </div>
+      <p style="font-size:0.84rem; color:#4b5563; margin:6px 0 0;">
+        Active vs. completed students, student attendance rate, exam pass rate, and &#8377;250 settlement.
+      </p>
+    </a>
+  {% endif %}
+
+  <a href="{% url 'reports:courses_batches' %}" class="card report-link-card" style="border-left:4px solid #d97706;">
     <div style="display:flex; justify-content:space-between; align-items:center;">
-      <strong>Trainer Performance &amp; &#8377;250 Ledger</strong>
-      <span class="badge badge-center">Phase 2 Expanding</span>
+      <strong>Courses &amp; Batches Utilization</strong>
+      <span class="badge badge-active">Live</span>
     </div>
     <p style="font-size:0.84rem; color:#4b5563; margin:6px 0 0;">
-      Active vs. completed students, attendance rate, exam pass rate, and &#8377;250 settlement.
+      Enrolled course lists, completion/dropout rates, batch seat utilization %, and free slots.
     </p>
   </a>
 
-  {% if is_manager %}
-    <div class="card" style="border-left:4px solid #6b7280; opacity:0.88;">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <strong>Courses &amp; Batches Utilization</strong>
-        <span class="badge badge-global">Phase 2 Next</span>
-      </div>
-      <p style="font-size:0.84rem; color:#4b5563; margin:6px 0 0;">
-        Enrolled lists, completion/dropout rates, batch seat utilization %, and free slots.
-      </p>
+  <a href="{% url 'reports:students' %}" class="card report-link-card" style="border-left:4px solid #0891b2;">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <strong>Student Master Report</strong>
+      <span class="badge badge-active">Live</span>
     </div>
-
-    <div class="card" style="border-left:4px solid #6b7280; opacity:0.88;">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <strong>Counsellor &amp; Student Master Reports</strong>
-        <span class="badge badge-global">Phase 2 Next</span>
-      </div>
-      <p style="font-size:0.84rem; color:#4b5563; margin:6px 0 0;">
-        Admissions, recovery %, attendance %, deadlines, and certificate status register.
-      </p>
-    </div>
-  {% endif %}
+    <p style="font-size:0.84rem; color:#4b5563; margin:6px 0 0;">
+      Course deadlines, attendance %, fee balances, exam pass counts, and certificate status.
+    </p>
+  </a>
 </div>
 
 {{ charts_data|json_script:"reports-hub-charts" }}
