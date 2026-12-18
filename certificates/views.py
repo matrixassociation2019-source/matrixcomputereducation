@@ -1,4 +1,5 @@
 from collections import OrderedDict
+
 from django.contrib import messages
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
@@ -11,6 +12,8 @@ from accounts.mixins import RoleRequiredMixin
 from accounts.models import RoleChoices
 from exams.models import ExamSession
 from students.models import StudentActivity
+from whatsapp.models import WhatsAppLog
+
 from .forms import CertificateUpdateForm
 from .models import Certificate
 
@@ -18,7 +21,8 @@ from .models import Certificate
 class CertificateListView(RoleRequiredMixin, View):
     """
     Dedicated /certificates/ page grouped Session-Wise.
-    Includes BOTH 1-click Session Bulk Update buttons AND individual student stage buttons.
+    Includes 1-click Session Bulk Update buttons, individual stage buttons,
+    and 1-click WhatsApp pickup notifications with last-sent tracking.
     """
     template_name = "certificates/certificate_list.html"
     allowed_roles = [
@@ -30,8 +34,9 @@ class CertificateListView(RoleRequiredMixin, View):
     ]
 
     def get(self, request):
-        status = request.GET.get("status") or ""
-        session_id = request.GET.get("session") or ""
+        status = (request.GET.get("status") or "").strip()
+        raw_session = (request.GET.get("session") or "").strip()
+        session_id = raw_session if raw_session.isdigit() else ""
         q = (request.GET.get("q") or "").strip()
 
         base_qs = Certificate.objects.select_related(
@@ -39,6 +44,7 @@ class CertificateListView(RoleRequiredMixin, View):
             "student_exam__session__assigned_trainer",
             "student_exam__student_course__student",
             "student_exam__student_course__course",
+            "student_exam__student_course__center",
             "given_by",
         )
 
@@ -58,7 +64,7 @@ class CertificateListView(RoleRequiredMixin, View):
             qs = qs.filter(status=status)
 
         if session_id:
-            qs = qs.filter(student_exam__session_id=session_id)
+            qs = qs.filter(student_exam__session_id=int(session_id))
         if q:
             qs = qs.filter(
                 Q(student_exam__student_course__student__name__icontains=q)
@@ -66,9 +72,34 @@ class CertificateListView(RoleRequiredMixin, View):
                 | Q(certificate_no__icontains=q)
             )
 
+        certs_list = list(qs)
+
+        # Single-query WhatsApp anti-spam lookup for CERTIFICATE_READY notifications
+        student_ids = {c.student_exam.student_course.student_id for c in certs_list}
+        wa_cert_map = {}
+        if student_ids:
+            for log in (
+                WhatsAppLog.objects.filter(
+                    event_code="CERTIFICATE_READY",
+                    student_id__in=student_ids,
+                )
+                .select_related("sent_by")
+                .order_by("-sent_at")
+            ):
+                if log.student_id not in wa_cert_map:
+                    sender = (
+                        (log.sent_by.get_full_name() or log.sent_by.username)
+                        if log.sent_by
+                        else "Auto"
+                    )
+                    wa_cert_map[log.student_id] = (log.sent_at, sender)
+
         # Group filtered certificates by ExamSession
         session_groups = OrderedDict()
-        for cert in qs:
+        for cert in certs_list:
+            hit = wa_cert_map.get(cert.student_exam.student_course.student_id)
+            cert.last_wa_sent_at, cert.last_wa_sent_by = hit if hit else (None, "")
+
             sess = cert.student_exam.session
             grp = session_groups.setdefault(
                 sess.pk,
@@ -157,7 +188,10 @@ class CertificateSessionBulkUpdateView(RoleRequiredMixin, View):
                 updated += 1
 
         if updated:
-            messages.success(request, f"Updated {updated} certificate(s) in '{session.title}' to {dict(Certificate.Status.choices).get(target)}.")
+            messages.success(
+                request,
+                f"Updated {updated} certificate(s) in '{session.title}' to {dict(Certificate.Status.choices).get(target)}.",
+            )
         else:
             messages.info(request, "No certificates in this session needed updating for that stage.")
 
@@ -170,7 +204,9 @@ class CertificateQuickStatusView(RoleRequiredMixin, View):
 
     def post(self, request, pk):
         cert = get_object_or_404(
-            Certificate.objects.select_related("student_exam__student_course__student", "student_exam__student_course__course"),
+            Certificate.objects.select_related(
+                "student_exam__student_course__student", "student_exam__student_course__course"
+            ),
             pk=pk,
         )
         target = request.POST.get("target_status")

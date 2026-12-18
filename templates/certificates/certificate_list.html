@@ -81,7 +81,7 @@
       {% if can_manage %}
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           {% if grp.not_created_count > 0 %}
-            <form method="post" action="{% url 'certificates:session_bulk_status' grp.session.pk %}">
+            <form method="post" action="{% url 'certificates:session_bulk_status' grp.session.pk %}" style="margin:0;">
               {% csrf_token %}
               <input type="hidden" name="target_status" value="CREATED">
               <input type="hidden" name="next" value="{{ request.get_full_path }}">
@@ -90,7 +90,7 @@
           {% endif %}
 
           {% if grp.not_created_count > 0 or grp.created_count > 0 %}
-            <form method="post" action="{% url 'certificates:session_bulk_status' grp.session.pk %}">
+            <form method="post" action="{% url 'certificates:session_bulk_status' grp.session.pk %}" style="margin:0;">
               {% csrf_token %}
               <input type="hidden" name="target_status" value="PRINTED">
               <input type="hidden" name="next" value="{{ request.get_full_path }}">
@@ -99,7 +99,7 @@
           {% endif %}
 
           {% if grp.remaining_count > 0 %}
-            <form method="post" action="{% url 'certificates:session_bulk_status' grp.session.pk %}">
+            <form method="post" action="{% url 'certificates:session_bulk_status' grp.session.pk %}" style="margin:0;">
               {% csrf_token %}
               <input type="hidden" name="target_status" value="GIVEN">
               <input type="hidden" name="next" value="{{ request.get_full_path }}">
@@ -148,24 +148,24 @@
                 {% if cert.collected_by_note %}<br><small style="color:#4b5563;">Note: {{ cert.collected_by_note }}</small>{% endif %}
               </td>
               <td>
-                <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
                   {% if can_manage %}
                     {% if cert.status == 'NOT_CREATED' %}
-                      <form method="post" action="{% url 'certificates:quick_status' cert.pk %}">
+                      <form method="post" action="{% url 'certificates:quick_status' cert.pk %}" style="margin:0;">
                         {% csrf_token %}
                         <input type="hidden" name="target_status" value="CREATED">
                         <input type="hidden" name="next" value="{{ request.get_full_path }}">
                         <button type="submit" class="btn btn-dark btn-sm">Mark Created</button>
                       </form>
                     {% elif cert.status == 'CREATED' %}
-                      <form method="post" action="{% url 'certificates:quick_status' cert.pk %}">
+                      <form method="post" action="{% url 'certificates:quick_status' cert.pk %}" style="margin:0;">
                         {% csrf_token %}
                         <input type="hidden" name="target_status" value="PRINTED">
                         <input type="hidden" name="next" value="{{ request.get_full_path }}">
                         <button type="submit" class="btn btn-dark btn-sm">Mark Printed</button>
                       </form>
                     {% elif cert.status == 'PRINTED' %}
-                      <form method="post" action="{% url 'certificates:quick_status' cert.pk %}">
+                      <form method="post" action="{% url 'certificates:quick_status' cert.pk %}" style="margin:0;">
                         {% csrf_token %}
                         <input type="hidden" name="target_status" value="GIVEN">
                         <input type="hidden" name="next" value="{{ request.get_full_path }}">
@@ -174,8 +174,26 @@
                     {% endif %}
                     <a href="{% url 'certificates:certificate_edit' cert.pk %}?next={{ request.get_full_path|urlencode }}" class="btn btn-outline btn-sm">Edit</a>
                   {% endif %}
+
+                  {% if cert.status == 'PRINTED' %}
+                    <button type="button"
+                            class="btn btn-wa btn-sm wa-trigger-btn"
+                            data-wa-event="CERTIFICATE_READY"
+                            data-student-id="{{ cert.student_exam.student_course.student.pk }}"
+                            data-courses="{{ cert.student_exam.student_course.course.name }}"
+                            data-center-name="{{ cert.student_exam.student_course.center.name|default:'' }}">
+                      Notify Pickup
+                    </button>
+                  {% endif %}
+
                   <a href="{% url 'certificates:certificate_print' cert.pk %}" target="_blank" class="btn btn-outline btn-sm">Print / PDF</a>
                 </div>
+
+                {% if cert.last_wa_sent_at %}
+                  <small style="display:block; margin-top:4px; color:#065f46; font-weight:600;">
+                    Notified {{ cert.last_wa_sent_at|timesince }} ago{% if cert.last_wa_sent_by %} by {{ cert.last_wa_sent_by }}{% endif %}
+                  </small>
+                {% endif %}
               </td>
             </tr>
           {% endfor %}
