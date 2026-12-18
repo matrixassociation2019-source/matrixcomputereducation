@@ -1,20 +1,75 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Change Batch / Trainer{% endblock %}
 
 {% block content %}
-<div class="card form-card">
-  <h2 style="margin-bottom:14px;">Update Batch / Trainer for {{ object.student.name }}</h2>
-  <p style="font-size:0.86rem; color:#4b5563; margin-bottom:18px;">Course: <strong>{{ object.course.name }}</strong></p>
+<div class="card form-card" style="max-width:680px;">
+  <h2 style="margin-bottom:6px;">Update Batch / Trainer for {{ object.student.name }}</h2>
+  <p style="font-size:0.86rem; color:#4b5563; margin-bottom:18px;">
+    Course: <strong>{{ object.course.name }}</strong>
+    {% if object.course.code %}<span class="badge badge-cat">{{ object.course.code }}</span>{% endif %}
+  </p>
+
   <form method="post">
     {% csrf_token %}
-    <div class="form-group"><label class="form-label">Center</label>{{ form.center }}</div>
-    <div class="form-group"><label class="form-label">Batch</label>{{ form.batch }}</div>
-    <div class="form-group"><label class="form-label">Trainer</label>{{ form.trainer }}</div>
-    <div class="form-group"><label class="form-label">Enrollment Status</label>{{ form.status }}</div>
-    <div class="action-bar">
-      <button type="submit" class="btn btn-primary">Save & Log Change</button>
+    {% if form.non_field_errors %}
+      <div class="alert alert-error">{{ form.non_field_errors|striptags }}</div>
+    {% endif %}
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Center</label>
+        {{ form.center }}
+        <div class="field-error">{{ form.center.errors|striptags }}</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Batch</label>
+        {{ form.batch }}
+        <div class="field-error">{{ form.batch.errors|striptags }}</div>
+      </div>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Trainer</label>
+        {{ form.trainer }}
+        <div class="field-error">{{ form.trainer.errors|striptags }}</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Enrollment Status</label>
+        {{ form.status }}
+        <div class="field-error">{{ form.status.errors|striptags }}</div>
+      </div>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Start Date</label>
+        {{ form.start_date }}
+        <div class="field-error">{{ form.start_date.errors|striptags }}</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Completion Date</label>
+        {{ form.completion_date }}
+        <div class="field-error">{{ form.completion_date.errors|striptags }}</div>
+      </div>
+    </div>
+
+    <div class="form-group" style="margin-top:4px;">
+      <label style="display:inline-flex; align-items:center; gap:8px; font-size:0.88rem; font-weight:600; cursor:pointer;">
+        {{ form.exam_fee_included }} Exam Fee Included in Main Fee
+      </label>
+      <div class="field-error">{{ form.exam_fee_included.errors|striptags }}</div>
+    </div>
+
+    <div class="action-bar" style="margin-top:16px;">
+      <button type="submit" class="btn btn-primary">Save &amp; Log Change</button>
       <a href="{% url 'students:student_detail' object.student.pk %}" class="btn btn-outline">Cancel</a>
     </div>
   </form>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+  <script src="{% static 'students/js/trainer_filter.js' %}"></script>
 {% endblock %}

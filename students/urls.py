@@ -31,4 +31,5 @@ urlpatterns = [
 
     path("reports/finance/", RedirectView.as_view(pattern_name="reports:finance", query_string=True), name="report_finance"),
     path("reports/overdue/", RedirectView.as_view(pattern_name="reports:overdue", query_string=True), name="report_overdue"),
+    path("api/available-trainers/", views.AvailableTrainersAPIView.as_view(), name="api_available_trainers"),
 ]

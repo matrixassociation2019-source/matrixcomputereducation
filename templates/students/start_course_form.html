@@ -1,25 +1,61 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Start Pending Course{% endblock %}
 
 {% block content %}
-<div class="card form-card">
+<div class="card form-card" style="max-width:680px;">
   <h2 style="margin-bottom:6px;">Start Pending Course</h2>
   <p style="font-size:0.86rem; color:#4b5563; margin-bottom:18px;">
-    Student: <strong>{{ object.student.name }}</strong> &bull; Course: <strong>{{ object.course.name }} ({{ object.duration_days }} working days)</strong>
+    Student: <strong>{{ object.student.name }}</strong> &bull;
+    Course: <strong>{{ object.course.name }}</strong>
+    {% if object.course.code %}<span class="badge badge-cat">{{ object.course.code }}</span>{% endif %}
+    ({{ object.total_working_days|default:object.duration_days }} working days)
   </p>
+
   <form method="post">
     {% csrf_token %}
-    {% for field in form %}
+    {% if request.GET.next %}
+      <input type="hidden" name="next" value="{{ request.GET.next }}">
+    {% endif %}
+
+    {% if form.non_field_errors %}
+      <div class="alert alert-error">{{ form.non_field_errors|striptags }}</div>
+    {% endif %}
+
+    <div class="form-row">
       <div class="form-group">
-        <label class="form-label">{{ field.label }}</label>
-        {{ field }}
-        <div class="field-error">{{ field.errors|striptags }}</div>
+        <label class="form-label">Center *</label>
+        {{ form.center }}
+        <div class="field-error">{{ form.center.errors|striptags }}</div>
       </div>
-    {% endfor %}
-    <div class="action-bar">
+      <div class="form-group">
+        <label class="form-label">Batch *</label>
+        {{ form.batch }}
+        <div class="field-error">{{ form.batch.errors|striptags }}</div>
+      </div>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Trainer <small style="font-weight:400; color:#6b7280;">(Optional)</small></label>
+        {{ form.trainer }}
+        <div class="field-error">{{ form.trainer.errors|striptags }}</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Start Date *</label>
+        {{ form.start_date }}
+        <div class="field-error">{{ form.start_date.errors|striptags }}</div>
+      </div>
+    </div>
+
+    <div class="action-bar" style="margin-top:16px;">
       <button type="submit" class="btn btn-primary">Start Course Now</button>
-      <a href="{% url 'students:course_tracker' %}" class="btn btn-outline">Cancel</a>
+      <a href="{% if request.GET.next %}{{ request.GET.next }}{% else %}{% url 'students:course_tracker' %}{% endif %}" class="btn btn-outline">Cancel</a>
     </div>
   </form>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+  <script src="{% static 'students/js/trainer_filter.js' %}"></script>
 {% endblock %}

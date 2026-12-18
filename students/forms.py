@@ -1,10 +1,74 @@
 from decimal import Decimal
 from django import forms
 from django.forms import inlineformset_factory
+
 from accounts.models import FeeChangeRequest, RoleChoices, User
 from centers.models import Batch, Center
 from courses.models import Course
-from .models import Installment, InstallmentSchedule, Student, StudentCourse,CourseExtensionRequest
+from .models import (
+    CourseExtensionRequest,
+    Installment,
+    InstallmentSchedule,
+    Student,
+    StudentCourse,
+)
+from .utils import get_available_trainers_for_batch
+
+
+class _ShiftAwareTrainerMixin:
+    """
+    Shared mixin for any form with `batch`, `center`, and `trainer`:
+    - Shows only trainers whose active StaffShift covers the selected batch timing.
+    - Always keeps `trainer` optional (required=False) so "No trainer is available"
+      saves cleanly as None with zero validation errors.
+    - Works in both standalone forms and inline formsets (using add_prefix).
+    """
+
+    def _configure_shift_trainers(self):
+        if "center" in self.fields:
+            self.fields["center"].queryset = Center.objects.filter(is_active=True)
+        if "batch" in self.fields:
+            self.fields["batch"].queryset = Batch.objects.filter(is_active=True)
+        if "trainer" not in self.fields:
+            return
+
+        self.fields["trainer"].required = False
+
+        batch_key = self.add_prefix("batch")
+        center_key = self.add_prefix("center")
+
+        raw_batch_id = self.data.get(batch_key) if self.is_bound else getattr(self.instance, "batch_id", None)
+        raw_center_id = self.data.get(center_key) if self.is_bound else getattr(self.instance, "center_id", None)
+
+        batch_id = int(raw_batch_id) if str(raw_batch_id or "").isdigit() else None
+        center_id = int(raw_center_id) if str(raw_center_id or "").isdigit() else None
+
+        if batch_id:
+            batch_obj = Batch.objects.filter(pk=batch_id).first()
+            available_qs = get_available_trainers_for_batch(batch_obj, center_id=center_id)
+
+            # Preserve an already-assigned trainer on existing records if batch wasn't changed
+            if (
+                self.instance
+                and self.instance.pk
+                and self.instance.trainer_id
+                and (not self.is_bound or batch_id == self.instance.batch_id)
+            ):
+                available_qs = (available_qs | User.objects.filter(pk=self.instance.trainer_id)).distinct()
+
+            self.fields["trainer"].queryset = available_qs
+            self.fields["trainer"].empty_label = (
+                "--------- Select Available Trainer ---------"
+                if available_qs.exists()
+                else "No trainer is available"
+            )
+        else:
+            # No batch selected yet: keep dropdown empty unless preserving an existing saved trainer
+            if self.instance and self.instance.pk and self.instance.trainer_id:
+                self.fields["trainer"].queryset = User.objects.filter(pk=self.instance.trainer_id)
+            else:
+                self.fields["trainer"].queryset = User.objects.none()
+            self.fields["trainer"].empty_label = "Select a batch first"
 
 
 class StudentAdmissionForm(forms.ModelForm):
@@ -74,10 +138,11 @@ class StudentAdmissionForm(forms.ModelForm):
             self.fields["counsellor"].initial = user
             self.fields["counsellor"].disabled = True
 
-class StudentCourseForm(forms.ModelForm):
+
+class StudentCourseForm(_ShiftAwareTrainerMixin, forms.ModelForm):
     class Meta:
         model = StudentCourse
-        fields = ["course", "status", "center", "batch", "trainer", "start_date","exam_fee_included"]
+        fields = ["course", "status", "center", "batch", "trainer", "start_date", "exam_fee_included"]
         widgets = {
             "course": forms.Select(attrs={"class": "form-control course-select"}),
             "status": forms.Select(attrs={"class": "form-control"}),
@@ -90,22 +155,28 @@ class StudentCourseForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["course"].queryset = Course.objects.filter(is_active=True)
-        self.fields["center"].queryset = Center.objects.filter(is_active=True)
-        self.fields["batch"].queryset = Batch.objects.filter(is_active=True)
-        self.fields["trainer"].queryset = User.objects.filter(
-            groups__name=RoleChoices.TRAINER, is_active=True
-        ).distinct()
-        self.fields["status"].choices = [
+
+        default_choices = [
             (StudentCourse.Status.ACTIVE, "Ongoing (Start Now)"),
             (StudentCourse.Status.PENDING, "Pending (Start Later)"),
         ]
+        if self.instance and self.instance.pk and self.instance.status not in (
+            StudentCourse.Status.ACTIVE,
+            StudentCourse.Status.PENDING,
+        ):
+            self.fields["status"].choices = StudentCourse.Status.choices
+        else:
+            self.fields["status"].choices = default_choices
+
+        self._configure_shift_trainers()
 
 
-class StudentCourseBatchForm(forms.ModelForm):
+class StudentCourseBatchForm(_ShiftAwareTrainerMixin, forms.ModelForm):
     """Used by Batch Manager & Manager to update Center, Batch, Trainer, Status, or Completion Date."""
+
     class Meta:
         model = StudentCourse
-        fields = ["center", "batch", "trainer", "status", "start_date", "completion_date","exam_fee_included"]
+        fields = ["center", "batch", "trainer", "status", "start_date", "completion_date", "exam_fee_included"]
         widgets = {
             "center": forms.Select(attrs={"class": "form-control"}),
             "batch": forms.Select(attrs={"class": "form-control"}),
@@ -117,13 +188,12 @@ class StudentCourseBatchForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["trainer"].queryset = User.objects.filter(
-            groups__name=RoleChoices.TRAINER, is_active=True
-        ).distinct()
+        self._configure_shift_trainers()
 
 
-class StartPendingCourseForm(forms.ModelForm):
+class StartPendingCourseForm(_ShiftAwareTrainerMixin, forms.ModelForm):
     """Assigns Center, Batch, Trainer, and Start Date when starting a Pending course."""
+
     class Meta:
         model = StudentCourse
         fields = ["center", "batch", "trainer", "start_date"]
@@ -139,9 +209,7 @@ class StartPendingCourseForm(forms.ModelForm):
         self.fields["center"].required = True
         self.fields["batch"].required = True
         self.fields["start_date"].required = True
-        self.fields["trainer"].queryset = User.objects.filter(
-            groups__name=RoleChoices.TRAINER, is_active=True
-        ).distinct()
+        self._configure_shift_trainers()
 
 
 class CourseExtensionRequestForm(forms.ModelForm):
@@ -195,26 +263,6 @@ class InstallmentForm(forms.ModelForm):
         }
 
 
-class StudentCourseBatchForm(forms.ModelForm):
-    """Used by Batch Manager & Manager to update a student's center, batch, or trainer."""
-    class Meta:
-        model = StudentCourse
-        fields = ["center", "batch", "trainer", "status", "completion_date"]
-        widgets = {
-            "center": forms.Select(attrs={"class": "form-control"}),
-            "batch": forms.Select(attrs={"class": "form-control"}),
-            "trainer": forms.Select(attrs={"class": "form-control"}),
-            "status": forms.Select(attrs={"class": "form-control"}),
-            "completion_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
-        }
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["trainer"].queryset = User.objects.filter(
-            groups__name=RoleChoices.TRAINER, is_active=True
-        ).distinct()
-
-
 class FeeChangeRequestCreateForm(forms.ModelForm):
     class Meta:
         model = FeeChangeRequest
@@ -223,6 +271,7 @@ class FeeChangeRequestCreateForm(forms.ModelForm):
             "requested_amount": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "0"}),
             "reason": forms.Textarea(attrs={"class": "form-control", "rows": 2, "placeholder": "Explain why the locked fee needs to be changed..."}),
         }
+
 
 class StudentManagerEditForm(forms.ModelForm):
     class Meta:
@@ -271,8 +320,10 @@ class StudentManagerEditForm(forms.ModelForm):
             groups__name=RoleChoices.COUNSELLOR, is_active=True
         ).distinct()
 
+
 class StudentTrainerEditForm(forms.ModelForm):
     """Trainers can edit basic student profile info only (no fees, no status)."""
+
     class Meta:
         model = Student
         fields = [
@@ -303,6 +354,7 @@ class StudentTrainerEditForm(forms.ModelForm):
 
 class StudentCounsellorEditForm(StudentTrainerEditForm):
     """Counsellors can edit full student record (including joining date & status), but NOT fees."""
+
     class Meta(StudentTrainerEditForm.Meta):
         fields = StudentTrainerEditForm.Meta.fields + ["joining_date", "status"]
         widgets = {
@@ -310,4 +362,3 @@ class StudentCounsellorEditForm(StudentTrainerEditForm):
             "joining_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
             "status": forms.Select(attrs={"class": "form-control"}),
         }
-

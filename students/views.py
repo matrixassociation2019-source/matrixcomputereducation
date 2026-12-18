@@ -1,31 +1,55 @@
 from decimal import Decimal
+
 from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
+from django.db.models import Q
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse_lazy
 from django.utils import timezone
 from django.views import View
 from django.views.generic import DeleteView, DetailView, ListView, UpdateView
+
 from accounts.mixins import ManagerOnlyDeleteMixin, OwnRecordsQuerysetMixin, RoleRequiredMixin
 from accounts.models import FeeChangeRequest, RoleChoices
+from attendance.utils import build_student_attendance_calendar
+from centers.models import Batch
 from courses.models import Course
 from enquiries.models import Enquiry
+from exams.models import StudentExam
+
 from .forms import (
+    CourseExtensionRequestForm,
     FeeChangeRequestCreateForm,
     InstallmentForm,
     InstallmentScheduleFormSet,
+    StartPendingCourseForm,
     StudentAdmissionForm,
+    StudentCounsellorEditForm,
     StudentCourseBatchForm,
     StudentCourseFormSet,
     StudentManagerEditForm,
-    StudentCounsellorEditForm,
-    StudentTrainerEditForm
+    StudentTrainerEditForm,
 )
-from .models import Installment, InstallmentSchedule, Student, StudentActivity, StudentCourse,CourseExtensionRequest
-from attendance.utils import build_student_attendance_calendar
-from exams.models import StudentExam
-from django.db.models import Q
-from .forms import CourseExtensionRequestForm, StartPendingCourseForm
+from .models import (
+    CourseExtensionRequest,
+    Installment,
+    InstallmentSchedule,
+    Student,
+    StudentActivity,
+    StudentCourse,
+)
+from .utils import get_matching_shifts_for_batch
+
+
+def _renumber_student_schedules(student: Student):
+    """Safely renumbers all remaining schedules in chronological due_date order."""
+    all_schedules = list(student.installment_schedules.order_by("due_date", "pk"))
+    for idx, sched in enumerate(all_schedules, start=1):
+        if sched.schedule_no != idx:
+            sched.schedule_no = idx
+            sched.save(update_fields=["schedule_no"])
 
 
 class StudentListView(OwnRecordsQuerysetMixin, ListView):
@@ -39,8 +63,16 @@ class StudentListView(OwnRecordsQuerysetMixin, ListView):
     }
 
     def get_queryset(self):
-        return super().get_queryset().select_related("counsellor").prefetch_related(
-            "enrollments__course", "enrollments__center", "enrollments__batch", "enrollments__trainer"
+        return (
+            super()
+            .get_queryset()
+            .select_related("counsellor")
+            .prefetch_related(
+                "enrollments__course",
+                "enrollments__center",
+                "enrollments__batch",
+                "enrollments__trainer",
+            )
         )
 
 
@@ -58,23 +90,18 @@ class StudentDetailView(OwnRecordsQuerysetMixin, DetailView):
         context = super().get_context_data(**kwargs)
         context["installment_form"] = InstallmentForm()
         context["fee_request_form"] = FeeChangeRequestCreateForm()
-        context["enrollments"] = self.object.enrollments.select_related("course", "center", "batch", "trainer")
+        context["enrollments"] = (
+            self.object.enrollments.select_related("course", "center", "batch", "trainer")
+            .prefetch_related("extension_requests")
+        )
         context["installments"] = self.object.installments.select_related("collected_by")
-        context["schedules"] = self.object.installment_schedules.all()
+        context["schedules"] = self.object.installment_schedules.order_by("schedule_no", "due_date")
         context["activities"] = self.object.activities.select_related("actor")
         context["pending_fee_requests"] = FeeChangeRequest.objects.filter(
             target_type=FeeChangeRequest.TargetType.COURSE_FEE,
             target_record_id=self.object.pk,
             status=FeeChangeRequest.Status.PENDING,
         )
-        context["student_exams"] = (
-            StudentExam.objects.filter(student_course__student=self.object)
-            .select_related("student_course__course", "student_course__trainer", "exam_type", "certificate")
-            .order_by("-registered_date", "-created_at")
-        )
-        context["enrollments"] = self.object.enrollments.select_related(
-            "course", "center", "batch", "trainer"
-        ).prefetch_related("extension_requests")
 
         student_exams = list(
             StudentExam.objects.filter(student_course__student=self.object)
@@ -82,6 +109,7 @@ class StudentDetailView(OwnRecordsQuerysetMixin, DetailView):
                 "session",
                 "exam_type",
                 "student_course__course",
+                "student_course__trainer",
                 "fee_collected_by",
                 "certificate",
             )
@@ -91,10 +119,12 @@ class StudentDetailView(OwnRecordsQuerysetMixin, DetailView):
         context["cert_summary"] = {
             "given": sum(1 for ex in student_exams if hasattr(ex, "certificate") and ex.certificate.status == "GIVEN"),
             "in_classroom": sum(
-                1 for ex in student_exams if hasattr(ex, "certificate") and ex.certificate.status == "PRINTED"),
+                1 for ex in student_exams if hasattr(ex, "certificate") and ex.certificate.status == "PRINTED"
+            ),
             "in_progress": sum(
-                1 for ex in student_exams if
-                hasattr(ex, "certificate") and ex.certificate.status in ("NOT_CREATED", "CREATED")
+                1
+                for ex in student_exams
+                if hasattr(ex, "certificate") and ex.certificate.status in ("NOT_CREATED", "CREATED")
             ),
         }
 
@@ -162,7 +192,6 @@ class StudentAdmissionView(RoleRequiredMixin, View):
             if request.user.is_counsellor and not request.user.is_manager:
                 student.counsellor = request.user
 
-            # Compute official_fee strictly from selected courses on the server
             valid_courses = [
                 f.cleaned_data["course"]
                 for f in course_formset.forms
@@ -175,18 +204,16 @@ class StudentAdmissionView(RoleRequiredMixin, View):
                 student.is_fee_locked = True
                 student.save()
 
-                # Save course enrollments
                 course_formset.instance = student
                 course_formset.save()
 
-                # Save future installment schedules
                 schedule_formset.instance = student
                 schedules = schedule_formset.save(commit=False)
-                for idx, sched in enumerate(schedules, start=1):
-                    sched.schedule_no = idx
+                for sched in schedules:
+                    sched.student = student
                     sched.save()
+                _renumber_student_schedules(student)
 
-                # Record optional initial payment
                 init_amt = form.cleaned_data.get("initial_payment_amount") or Decimal("0.00")
                 if init_amt > 0:
                     inst = Installment.objects.create(
@@ -205,7 +232,6 @@ class StudentAdmissionView(RoleRequiredMixin, View):
                         detail=f"Receipt {inst.receipt_no} via {inst.get_payment_mode_display()}",
                     )
 
-                # Mark Enquiry as CONVERTED if applicable
                 if enquiry:
                     enquiry.status = Enquiry.Status.CONVERTED
                     enquiry.save(update_fields=["status", "updated_at"])
@@ -220,6 +246,8 @@ class StudentAdmissionView(RoleRequiredMixin, View):
 
                 messages.success(request, f"Student {student.name} ({student.short_id}) registered successfully.")
                 return redirect("students:student_detail", pk=student.pk)
+        else:
+            messages.error(request, "Could not save admission. Please check the highlighted fields below.")
 
         return render(
             request,
@@ -270,9 +298,15 @@ class InstallmentReceiptView(RoleRequiredMixin, DetailView):
     context_object_name = "installment"
     allowed_roles = [RoleChoices.MANAGER, RoleChoices.COUNSELLOR]
 
+    def get_queryset(self):
+        qs = Installment.objects.select_related("student", "collected_by")
+        if not self.request.user.is_manager:
+            qs = qs.filter(student__counsellor=self.request.user)
+        return qs
+
 
 class StudentCourseUpdateView(RoleRequiredMixin, UpdateView):
-    """Allows Batch Manager & Manager to change a student's Center, Batch, or Trainer with audit logging."""
+    """Allows Batch Manager, Course Manager & Manager to change Center, Batch, or Trainer with audit logging."""
     model = StudentCourse
     form_class = StudentCourseBatchForm
     template_name = "students/student_course_form.html"
@@ -321,12 +355,17 @@ class StudentCourseUpdateView(RoleRequiredMixin, UpdateView):
     def get_success_url(self):
         return reverse_lazy("students:student_detail", kwargs={"pk": self.object.student.pk})
 
+
 class SubmitFeeChangeRequestView(RoleRequiredMixin, View):
     """Counsellor submits a request to Manager to change a locked student fee."""
     allowed_roles = [RoleChoices.MANAGER, RoleChoices.COUNSELLOR]
 
     def post(self, request, pk):
         student = get_object_or_404(Student, pk=pk)
+        if not request.user.is_manager and student.counsellor != request.user:
+            messages.error(request, "You can only request fee changes for your own students.")
+            return redirect("students:student_list")
+
         form = FeeChangeRequestCreateForm(request.POST)
         if form.is_valid():
             req = form.save(commit=False)
@@ -366,7 +405,6 @@ class FeeChangeRequestReviewView(RoleRequiredMixin, View):
             old_fee = student.final_fee
             new_fee = fee_req.requested_amount
 
-            # Adjust discounts/official fee so Student.save() yields exact approved final_fee
             student.discount_percent = Decimal("0.00")
             if new_fee <= student.official_fee:
                 student.discount_cash = student.official_fee - new_fee
@@ -405,6 +443,7 @@ class StudentDeleteView(ManagerOnlyDeleteMixin, DeleteView):
     model = Student
     template_name = "students/confirm_delete.html"
     success_url = reverse_lazy("students:student_list")
+
 
 class StudentManagerUpdateView(RoleRequiredMixin, View):
     """Manager-only full edit for Student profile, courses, fees, discounts, and installment schedules."""
@@ -447,16 +486,15 @@ class StudentManagerUpdateView(RoleRequiredMixin, View):
             updated_student = form.save()
             course_formset.save()
 
-            # Save schedules and re-number them cleanly
+            # Save new/edited schedules, delete removed ones, then renumber all schedules cleanly
             schedules = schedule_formset.save(commit=False)
             for obj in schedule_formset.deleted_objects:
                 obj.delete()
-            for idx, sched in enumerate(schedules, start=1):
+            for sched in schedules:
                 sched.student = updated_student
-                sched.schedule_no = idx
                 sched.save()
+            _renumber_student_schedules(updated_student)
 
-            # Log fee/discount edits automatically in StudentActivity
             if (
                 old_final_fee != updated_student.final_fee
                 or old_disc_pct != updated_student.discount_percent
@@ -476,6 +514,7 @@ class StudentManagerUpdateView(RoleRequiredMixin, View):
             messages.success(request, f"Updated admission details for {updated_student.name}.")
             return redirect("students:student_detail", pk=updated_student.pk)
 
+        messages.error(request, "Could not save changes. Please review the highlighted form or course errors below.")
         return render(
             request,
             self.template_name,
@@ -487,6 +526,7 @@ class StudentManagerUpdateView(RoleRequiredMixin, View):
                 "course_fee_map": self._get_course_fee_map(),
             },
         )
+
 
 class StudentProfileUpdateView(OwnRecordsQuerysetMixin, UpdateView):
     """
@@ -501,7 +541,6 @@ class StudentProfileUpdateView(OwnRecordsQuerysetMixin, UpdateView):
     }
 
     def dispatch(self, request, *args, **kwargs):
-        # Managers have full access via StudentManagerUpdateView
         if request.user.is_authenticated and request.user.is_manager:
             return redirect("students:student_update", pk=kwargs["pk"])
         return super().dispatch(request, *args, **kwargs)
@@ -598,13 +637,18 @@ class StartPendingCourseView(RoleRequiredMixin, UpdateView):
         return {"start_date": timezone.localdate()}
 
     def get_success_url(self):
-        return self.request.GET.get("next") or reverse_lazy("students:course_tracker")
+        return (
+            self.request.POST.get("next")
+            or self.request.GET.get("next")
+            or reverse_lazy("students:course_tracker")
+        )
 
     def form_valid(self, form):
         sc = form.save(commit=False)
         sc.status = StudentCourse.Status.ACTIVE
         sc.save()
 
+        expected_str = sc.expected_end_date.strftime("%d %b %Y") if sc.expected_end_date else "TBD"
         StudentActivity.objects.create(
             student=sc.student,
             actor=self.request.user,
@@ -612,11 +656,11 @@ class StartPendingCourseView(RoleRequiredMixin, UpdateView):
             title=f"Started Course: {sc.course.code}",
             detail=(
                 f"Center: {sc.center.name} | Batch: {sc.batch.name} | "
-                f"Expected End: {sc.expected_end_date.strftime('%d %b %Y')} ({sc.total_working_days} working days)"
+                f"Expected End: {expected_str} ({sc.total_working_days} working days)"
             ),
         )
         messages.success(self.request, f"Started {sc.course.name} for {sc.student.name}.")
-        return redirect("students:course_tracker")
+        return redirect(self.get_success_url())
 
 
 class ResumeCourseView(RoleRequiredMixin, View):
@@ -628,12 +672,13 @@ class ResumeCourseView(RoleRequiredMixin, View):
         sc.status = StudentCourse.Status.ACTIVE
         sc.save()
 
+        expected_str = sc.expected_end_date.strftime("%d %b %Y") if sc.expected_end_date else "TBD"
         StudentActivity.objects.create(
             student=sc.student,
             actor=request.user,
             event_type=StudentActivity.EventType.STATUS_CHANGED,
             title=f"Resumed Course: {sc.course.code}",
-            detail=f"Returned from On-Hold. Expected End: {sc.expected_end_date.strftime('%d %b %Y') if sc.expected_end_date else 'TBD'}",
+            detail=f"Returned from On-Hold. Expected End: {expected_str}",
         )
         messages.success(request, f"{sc.course.name} for {sc.student.name} is now Ongoing.")
         return redirect(request.POST.get("next") or "students:course_tracker")
@@ -675,12 +720,13 @@ class SubmitCourseExtensionView(RoleRequiredMixin, View):
                 sc.approved_extended_days += ext.extra_days
                 sc.save()
 
+                expected_str = sc.expected_end_date.strftime("%d %b %Y") if sc.expected_end_date else "TBD"
                 StudentActivity.objects.create(
                     student=sc.student,
                     actor=request.user,
                     event_type=StudentActivity.EventType.STATUS_CHANGED,
                     title=f"Extended {sc.course.code} by +{ext.extra_days} working days",
-                    detail=f"New Expected End: {sc.expected_end_date.strftime('%d %b %Y')}. Reason: {ext.reason}",
+                    detail=f"New Expected End: {expected_str}. Reason: {ext.reason}",
                 )
                 messages.success(request, f"Extended {sc.course.code} by {ext.extra_days} working days.")
             else:
@@ -725,12 +771,13 @@ class CourseExtensionReviewView(RoleRequiredMixin, View):
             ext.reviewed_at = timezone.now()
             ext.save()
 
+            expected_str = sc.expected_end_date.strftime("%d %b %Y") if sc.expected_end_date else "TBD"
             StudentActivity.objects.create(
                 student=sc.student,
                 actor=request.user,
                 event_type=StudentActivity.EventType.STATUS_CHANGED,
                 title=f"Course Extension Approved: {sc.course.code} (+{ext.extra_days} working days)",
-                detail=f"New Expected End: {sc.expected_end_date.strftime('%d %b %Y')}. Reason: {ext.reason}",
+                detail=f"New Expected End: {expected_str}. Reason: {ext.reason}",
             )
             messages.success(request, f"Approved +{ext.extra_days} working days for {sc.student.name}.")
 
@@ -743,3 +790,43 @@ class CourseExtensionReviewView(RoleRequiredMixin, View):
             messages.info(request, "Extension request rejected.")
 
         return redirect("students:extension_list")
+
+
+class AvailableTrainersAPIView(LoginRequiredMixin, View):
+    """
+    GET /students/api/available-trainers/?batch_id=<id>&center_id=<id>
+    Returns JSON list of active faculty whose shift covers the selected batch.
+    """
+
+    def get(self, request):
+        raw_batch_id = (request.GET.get("batch_id") or "").strip()
+        raw_center_id = (request.GET.get("center_id") or "").strip()
+
+        if not raw_batch_id.isdigit():
+            return JsonResponse({"trainers": [], "batch_selected": False})
+
+        batch = Batch.objects.filter(pk=int(raw_batch_id)).first()
+        if not batch:
+            return JsonResponse({"trainers": [], "batch_selected": False})
+
+        center_id = int(raw_center_id) if raw_center_id.isdigit() else None
+        shifts_qs = get_matching_shifts_for_batch(batch, center_id=center_id)
+
+        seen = set()
+        trainers_data = []
+        for sh in shifts_qs:
+            if sh.staff_id in seen:
+                continue
+            seen.add(sh.staff_id)
+            full_name = sh.staff.get_full_name().strip() or sh.staff.username
+            timing = f"{sh.start_time.strftime('%I:%M %p')}–{sh.end_time.strftime('%I:%M %p')}"
+            trainers_data.append({
+                "id": sh.staff_id,
+                "name": full_name,
+                "label": f"{full_name} ({sh.shift_label}: {timing})",
+            })
+
+        return JsonResponse({
+            "batch_selected": True,
+            "trainers": trainers_data,
+        })

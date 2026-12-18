@@ -10,41 +10,77 @@
     <h1 class="page-title">{% if enquiry %}Convert Enquiry to Student{% else %}Direct Student Admission{% endif %}</h1>
     <p class="page-subtitle">Register student, assign multi-center courses/batches, apply discounts, and schedule installments.</p>
   </div>
-  <a href="{% url 'students:student_list' %}" class="btn btn-outline">← Back to Students</a>
+  <a href="{% url 'students:student_list' %}" class="btn btn-outline">&larr; Back to Students</a>
 </div>
 
 <form method="post" enctype="multipart/form-data">
   {% csrf_token %}
+
   {% if form.non_field_errors %}
     <div class="alert alert-error">{{ form.non_field_errors|striptags }}</div>
+  {% endif %}
+  {% if course_formset.non_form_errors %}
+    <div class="alert alert-error">{{ course_formset.non_form_errors|striptags }}</div>
+  {% endif %}
+  {% if schedule_formset.non_form_errors %}
+    <div class="alert alert-error">{{ schedule_formset.non_form_errors|striptags }}</div>
   {% endif %}
 
   <!-- Section A: Student & Guardian Info -->
   <div class="card" style="margin-bottom:20px;">
-    <h3 style="margin-bottom:14px;">1. Student & Guardian Details</h3>
+    <h3 style="margin-bottom:14px;">1. Student &amp; Guardian Details</h3>
     <div class="form-row">
-      <div class="form-group"><label class="form-label">Full Name</label>{{ form.name }}<div class="field-error">{{ form.name.errors|striptags }}</div></div>
-      <div class="form-group"><label class="form-label">Student Photo</label>{{ form.photo }}</div>
+      <div class="form-group">
+        <label class="form-label">Full Name *</label>{{ form.name }}
+        <div class="field-error">{{ form.name.errors|striptags }}</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Student Photo</label>{{ form.photo }}
+        <div class="field-error">{{ form.photo.errors|striptags }}</div>
+      </div>
     </div>
     <div class="form-row">
-      <div class="form-group"><label class="form-label">Mobile Number</label>{{ form.mobile_no }}</div>
-      <div class="form-group"><label class="form-label">Alternate Mobile</label>{{ form.alt_mobile_no }}</div>
+      <div class="form-group">
+        <label class="form-label">Mobile Number *</label>{{ form.mobile_no }}
+        <div class="field-error">{{ form.mobile_no.errors|striptags }}</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Alternate Mobile</label>{{ form.alt_mobile_no }}
+        <div class="field-error">{{ form.alt_mobile_no.errors|striptags }}</div>
+      </div>
     </div>
     <div class="form-row">
-      <div class="form-group"><label class="form-label">Email</label>{{ form.email }}</div>
-      <div class="form-group"><label class="form-label">Date of Birth</label>{{ form.date_of_birth }}</div>
+      <div class="form-group">
+        <label class="form-label">Email</label>{{ form.email }}
+        <div class="field-error">{{ form.email.errors|striptags }}</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Date of Birth</label>{{ form.date_of_birth }}
+        <div class="field-error">{{ form.date_of_birth.errors|striptags }}</div>
+      </div>
     </div>
     <div class="form-row">
-      <div class="form-group"><label class="form-label">Qualification / Class</label>{{ form.qualification }}</div>
-      <div class="form-group"><label class="form-label">Joining Date</label>{{ form.joining_date }}</div>
+      <div class="form-group">
+        <label class="form-label">Qualification / Class</label>{{ form.qualification }}
+      </div>
+      <div class="form-group">
+        <label class="form-label">Joining Date *</label>{{ form.joining_date }}
+        <div class="field-error">{{ form.joining_date.errors|striptags }}</div>
+      </div>
     </div>
     <div class="form-row">
       <div class="form-group"><label class="form-label">Guardian Name</label>{{ form.guardian_name }}</div>
       <div class="form-group"><label class="form-label">Guardian Mobile</label>{{ form.guardian_mobile }}</div>
     </div>
     <div class="form-row">
-      <div class="form-group"><label class="form-label">Counsellor</label>{{ form.counsellor }}</div>
-      <div class="form-group"><label class="form-label">Status</label>{{ form.status }}</div>
+      <div class="form-group">
+        <label class="form-label">Counsellor</label>{{ form.counsellor }}
+        <div class="field-error">{{ form.counsellor.errors|striptags }}</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Status</label>{{ form.status }}
+        <div class="field-error">{{ form.status.errors|striptags }}</div>
+      </div>
     </div>
     <div class="form-group"><label class="form-label">Address</label>{{ form.address }}</div>
   </div>
@@ -52,47 +88,81 @@
   <!-- Section B: Multi-Course & Multi-Center Enrollment -->
   <div class="card" style="margin-bottom:20px;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
-      <h3>2. Courses, Centers, Batches & Trainers</h3>
+      <h3>2. Courses, Centers, Batches &amp; Trainers</h3>
       <button type="button" class="btn btn-dark btn-sm add-formset-row" data-prefix="courses">+ Add Another Course</button>
     </div>
+
     {{ course_formset.management_form }}
     <div id="courses-container">
       {% for cf in course_formset %}
         <div class="formset-row card" style="background:#fafafa; margin-bottom:12px;">
+          {{ cf.id }}
+          {% if cf.non_field_errors %}
+            <div class="field-error" style="margin-bottom:8px;">{{ cf.non_field_errors|striptags }}</div>
+          {% endif %}
+
           <div class="form-row">
-            <div class="form-group"><label class="form-label">Course</label>{{ cf.course }} | {{ cf.status }}</div>
-            <div class="form-group"><label class="form-label">Center</label>{{ cf.center }}</div>
-          </div>
-          <div class="form-row">
-            <div class="form-group"><label class="form-label">Batch Time</label>{{ cf.batch }}</div>
-            <div class="form-group"><label class="form-label">Trainer</label>{{ cf.trainer }}</div>
-          </div>
-          <div class="form-row">
-            <div class="form-group"><label class="form-label">Start Date</label>{{ cf.start_date }}</div>
-            <div class="form-group" style="display:flex; align-items:center; padding-top:20px;">
-              <label>{{ cf.DELETE }} Remove row</label>
-              {{ cf.exam_fee_included }} <label>Exam Fee Included in Main Fee</label>
+            <div class="form-group">
+              <label class="form-label">Course *</label>{{ cf.course }}
+              <div class="field-error">{{ cf.course.errors|striptags }}</div>
             </div>
+            <div class="form-group">
+              <label class="form-label">Course Status *</label>{{ cf.status }}
+              <div class="field-error">{{ cf.status.errors|striptags }}</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Center</label>{{ cf.center }}
+              <div class="field-error">{{ cf.center.errors|striptags }}</div>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Batch Time</label>{{ cf.batch }}
+              <div class="field-error">{{ cf.batch.errors|striptags }}</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Trainer</label>{{ cf.trainer }}
+              <div class="field-error">{{ cf.trainer.errors|striptags }}</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Start Date</label>{{ cf.start_date }}
+              <div class="field-error">{{ cf.start_date.errors|striptags }}</div>
+            </div>
+          </div>
+
+          <div style="display:flex; gap:18px; align-items:center; flex-wrap:wrap; margin-top:6px; font-size:0.85rem;">
+            <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+              {{ cf.exam_fee_included }} Exam Fee Included in Main Fee
+            </label>
+            <label style="display:inline-flex; align-items:center; gap:6px; color:#dc2626; cursor:pointer;">
+              {{ cf.DELETE }} Remove row
+            </label>
           </div>
         </div>
       {% endfor %}
     </div>
+
     <template id="courses-empty-template">
       <div class="formset-row card" style="background:#fafafa; margin-bottom:12px;">
+        {{ course_formset.empty_form.id }}
         <div class="form-row">
-          <div class="form-group"><label class="form-label">Course</label>{{ course_formset.empty_form.course }}</div>
+          <div class="form-group"><label class="form-label">Course *</label>{{ course_formset.empty_form.course }}</div>
+          <div class="form-group"><label class="form-label">Course Status *</label>{{ course_formset.empty_form.status }}</div>
           <div class="form-group"><label class="form-label">Center</label>{{ course_formset.empty_form.center }}</div>
         </div>
         <div class="form-row">
           <div class="form-group"><label class="form-label">Batch Time</label>{{ course_formset.empty_form.batch }}</div>
           <div class="form-group"><label class="form-label">Trainer</label>{{ course_formset.empty_form.trainer }}</div>
-        </div>
-        <div class="form-row">
           <div class="form-group"><label class="form-label">Start Date</label>{{ course_formset.empty_form.start_date }}</div>
-          <div class="form-group" style="display:flex; align-items:center; padding-top:20px;">
-            <label>{{ course_formset.empty_form.DELETE }} Remove row</label>
-
-          </div>
+        </div>
+        <div style="display:flex; gap:18px; align-items:center; flex-wrap:wrap; margin-top:6px; font-size:0.85rem;">
+          <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+            {{ course_formset.empty_form.exam_fee_included }} Exam Fee Included in Main Fee
+          </label>
+          <label style="display:inline-flex; align-items:center; gap:6px; color:#dc2626; cursor:pointer;">
+            {{ course_formset.empty_form.DELETE }} Remove row
+          </label>
         </div>
       </div>
     </template>
@@ -100,16 +170,31 @@
 
   <!-- Section C: Combined Fees & Dual Discounts -->
   <div class="card" style="margin-bottom:20px; border-top:4px solid #d32017;">
-    <h3 style="margin-bottom:14px;">3. Fee Structure & Initial Payment (Locked After Registration)</h3>
+    <h3 style="margin-bottom:14px;">3. Fee Structure &amp; Initial Payment (Locked After Registration)</h3>
     <div class="form-row">
-      <div class="form-group"><label class="form-label">Official Total Fee (₹)</label>{{ form.official_fee }}</div>
-      <div class="form-group"><label class="form-label">Discount (%)</label>{{ form.discount_percent }}</div>
+      <div class="form-group">
+        <label class="form-label">Official Total Fee (&#8377;)</label>{{ form.official_fee }}
+        <div class="field-error">{{ form.official_fee.errors|striptags }}</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Discount (%)</label>{{ form.discount_percent }}
+        <div class="field-error">{{ form.discount_percent.errors|striptags }}</div>
+      </div>
     </div>
     <div class="form-row">
-      <div class="form-group"><label class="form-label">Cash Discount (₹)</label>{{ form.discount_cash }}</div>
-      <div class="form-group"><label class="form-label">Initial Fee Paid Today (₹)</label>{{ form.initial_payment_amount }}</div>
+      <div class="form-group">
+        <label class="form-label">Cash Discount (&#8377;)</label>{{ form.discount_cash }}
+        <div class="field-error">{{ form.discount_cash.errors|striptags }}</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Initial Fee Paid Today (&#8377;)</label>{{ form.initial_payment_amount }}
+        <div class="field-error">{{ form.initial_payment_amount.errors|striptags }}</div>
+      </div>
     </div>
-    <div class="form-group"><label class="form-label">Initial Payment Mode</label>{{ form.initial_payment_mode }}</div>
+    <div class="form-group">
+      <label class="form-label">Initial Payment Mode</label>{{ form.initial_payment_mode }}
+      <div class="field-error">{{ form.initial_payment_mode.errors|striptags }}</div>
+    </div>
     <div id="live-fee-summary" class="live-preview">Select courses to calculate total fee.</div>
   </div>
 
@@ -119,21 +204,43 @@
       <h3>4. Future Installment Schedule</h3>
       <button type="button" class="btn btn-outline btn-sm add-formset-row" data-prefix="schedules">+ Add Due Date</button>
     </div>
+
     {{ schedule_formset.management_form }}
     <div id="schedules-container">
       {% for sf in schedule_formset %}
-        <div class="formset-row form-row" style="margin-bottom:10px;">
-          <div class="form-group"><label class="form-label">Due Date</label>{{ sf.due_date }}</div>
-          <div class="form-group"><label class="form-label">Amount (₹)</label>{{ sf.amount }}</div>
-          <div class="form-group"><label class="form-label">Remarks</label>{{ sf.remarks }}</div>
+        <div class="formset-row form-row" style="margin-bottom:10px; align-items:center;">
+          {{ sf.id }}
+          <div class="form-group">
+            <label class="form-label">Due Date</label>{{ sf.due_date }}
+            <div class="field-error">{{ sf.due_date.errors|striptags }}</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Amount (&#8377;)</label>{{ sf.amount }}
+            <div class="field-error">{{ sf.amount.errors|striptags }}</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Remarks</label>{{ sf.remarks }}
+          </div>
+          <div class="form-group" style="padding-top:20px;">
+            <label style="display:inline-flex; align-items:center; gap:6px; color:#dc2626; cursor:pointer;">
+              {{ sf.DELETE }} Remove
+            </label>
+          </div>
         </div>
       {% endfor %}
     </div>
+
     <template id="schedules-empty-template">
-      <div class="formset-row form-row" style="margin-bottom:10px;">
+      <div class="formset-row form-row" style="margin-bottom:10px; align-items:center;">
+        {{ schedule_formset.empty_form.id }}
         <div class="form-group"><label class="form-label">Due Date</label>{{ schedule_formset.empty_form.due_date }}</div>
-        <div class="form-group"><label class="form-label">Amount (₹)</label>{{ schedule_formset.empty_form.amount }}</div>
+        <div class="form-group"><label class="form-label">Amount (&#8377;)</label>{{ schedule_formset.empty_form.amount }}</div>
         <div class="form-group"><label class="form-label">Remarks</label>{{ schedule_formset.empty_form.remarks }}</div>
+        <div class="form-group" style="padding-top:20px;">
+          <label style="display:inline-flex; align-items:center; gap:6px; color:#dc2626; cursor:pointer;">
+            {{ schedule_formset.empty_form.DELETE }} Remove
+          </label>
+        </div>
       </div>
     </template>
   </div>
@@ -147,4 +254,5 @@
 
 {% block extra_js %}
   <script src="{% static 'students/js/students.js' %}"></script>
+  <script src="{% static 'students/js/trainer_filter.js' %}"></script>
 {% endblock %}
