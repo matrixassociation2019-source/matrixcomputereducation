@@ -11,4 +11,5 @@ urlpatterns = [
     path("staff/", views.StaffAttendanceRegisterView.as_view(), name="staff_register"),
     path("staff/shifts/", views.StaffShiftManageView.as_view(), name="staff_shifts"),
     path("staff/shifts/<int:pk>/delete/", views.StaffShiftDeleteView.as_view(), name="staff_shift_delete"),
+    path("quick-mark/", views.QuickMarkAttendanceView.as_view(), name="quick_mark"),
 ]

@@ -292,18 +292,29 @@
 </div>
 
 <!-- Student Attendance Calendar -->
-<div class="card" id="attendance-calendar-card" style="margin-bottom:24px; transition: opacity 0.15s ease;">
+<div class="card"
+     id="attendance-calendar-card"
+     data-student-id="{{ student.pk }}"
+     data-selected-course="{{ request.GET.course|default:'' }}"
+     data-quick-mark-url="{% url 'attendance:quick_mark' %}"
+     data-cal-year="{{ cal_year }}"
+     data-cal-month="{{ cal_month|default:'' }}"
+     data-cal-month-name="{{ cal_month_name }}"
+     style="margin-bottom:24px; transition: opacity 0.15s ease;">
   <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
     <div>
       <h3>Attendance Calendar &mdash; {{ cal_month_name }} {{ cal_year }}</h3>
       <small style="color:#4b5563;">
         Attendance: <strong>{{ cal_percentage }}%</strong> |
         P: {{ cal_stats.PRESENT }} &bull; A: {{ cal_stats.ABSENT }} &bull; Late: {{ cal_stats.LATE }} &bull; Leave: {{ cal_stats.LEAVE }} &bull; Holiday: {{ cal_stats.HOLIDAY }}
+        {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_trainer %}
+          &bull; <span style="color:#1d4ed8; font-weight:600;">Click any date to mark or edit</span>
+        {% endif %}
       </small>
     </div>
     <div class="action-bar">
-      <a href="?year={{ cal_prev.0 }}&month={{ cal_prev.1 }}" class="btn btn-outline btn-sm cal-nav-link">&larr; Prev</a>
-      <a href="?year={{ cal_next.0 }}&month={{ cal_next.1 }}" class="btn btn-outline btn-sm cal-nav-link">Next &rarr;</a>
+      <a href="?year={{ cal_prev.0 }}&month={{ cal_prev.1 }}{% if request.GET.course %}&course={{ request.GET.course }}{% endif %}" class="btn btn-outline btn-sm cal-nav-link">&larr; Prev</a>
+      <a href="?year={{ cal_next.0 }}&month={{ cal_next.1 }}{% if request.GET.course %}&course={{ request.GET.course }}{% endif %}" class="btn btn-outline btn-sm cal-nav-link">Next &rarr;</a>
     </div>
   </div>
 
@@ -316,7 +327,16 @@
         {% for week in cal_weeks %}
           <tr>
             {% for cell in week %}
-              <td style="vertical-align:top; height:64px; {% if cell.is_today %}background:#fef2f2;{% endif %}">
+              <td
+                {% if cell.day %}
+                  {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_trainer %}
+                    class="cal-day-clickable"
+                    data-calendar-date="{% if cell.date %}{{ cell.date|date:'Y-m-d' }}{% endif %}"
+                    data-cal-day="{{ cell.day }}"
+                    title="Click to mark or edit attendance"
+                  {% endif %}
+                {% endif %}
+                style="vertical-align:top; height:64px; {% if cell.is_today %}background:#fef2f2;{% endif %}">
                 {% if cell.day %}
                   <div style="font-weight:700; font-size:0.8rem; margin-bottom:4px;">{{ cell.day }}</div>
                   {% for r in cell.records %}
@@ -338,6 +358,10 @@
     </table>
   </div>
 </div>
+
+{% if request.user.is_manager or request.user.is_batch_manager or request.user.is_trainer %}
+  {% include "attendance/partials/calendar_quick_mark_modal.html" %}
+{% endif %}
 
 <!-- Activity Audit Trail -->
 <h3 style="margin-bottom:10px;">Student Activity Log</h3>
@@ -364,4 +388,7 @@
 
 {% block extra_js %}
   <script src="{% static 'students/js/students.js' %}"></script>
+  {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_trainer %}
+    <script src="{% static 'attendance/js/calendar_quick_mark.js' %}"></script>
+  {% endif %}
 {% endblock %}

@@ -1,6 +1,7 @@
 from datetime import datetime
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.http import JsonResponse
 from django.db import transaction
 from django.shortcuts import redirect, render, get_object_or_404
 from django.utils import timezone
@@ -8,7 +9,7 @@ from django.views import View
 from accounts.mixins import RoleRequiredMixin
 from accounts.models import RoleChoices
 from centers.models import Batch, Center
-from students.models import StudentCourse
+from students.models import StudentCourse, Student
 from .forms import StudentHolidayForm, ManagerStaffTimeLogForm, StaffShiftForm
 from .models import Attendance, StudentHoliday, StaffShift, StaffTimeLog
 from django.db.models import Q
@@ -379,3 +380,131 @@ class StaffShiftDeleteView(RoleRequiredMixin, View):
         shift.delete()
         messages.success(request, "Shift removed.")
         return redirect("attendance:staff_shifts")
+
+
+
+class QuickMarkAttendanceView(RoleRequiredMixin, View):
+    """
+    Calendar click-to-mark endpoint for a single student & date:
+    - GET  /attendance/quick-mark/?student_id=<id>&date=YYYY-MM-DD
+    - POST /attendance/quick-mark/  (action='save' | 'clear')
+    """
+    allowed_roles = [RoleChoices.MANAGER, RoleChoices.BATCH_MANAGER, RoleChoices.TRAINER]
+
+    def _can_access_student(self, user, student: Student) -> bool:
+        if user.is_manager or user.is_batch_manager:
+            return True
+        return student.enrollments.filter(trainer=user).exists()
+
+    def _parse_date(self, raw_date: str):
+        try:
+            return datetime.strptime((raw_date or "").strip(), "%Y-%m-%d").date()
+        except ValueError:
+            return None
+
+    def get(self, request):
+        student_id = (request.GET.get("student_id") or "").strip()
+        att_date = self._parse_date(request.GET.get("date"))
+
+        if not student_id.isdigit() or not att_date:
+            return JsonResponse({"ok": False, "error": "Invalid student or date."}, status=400)
+
+        student = get_object_or_404(Student, pk=int(student_id))
+        if not self._can_access_student(request.user, student):
+            return JsonResponse({"ok": False, "error": "You do not have permission to mark this student."}, status=403)
+
+        enrollments = list(
+            student.enrollments.select_related("course", "batch", "center")
+            .order_by("status", "course__name")
+        )
+        existing_map = {
+            a.student_course_id: a
+            for a in Attendance.objects.filter(
+                student_course__student=student,
+                date=att_date,
+            ).select_related("marked_by")
+        }
+
+        courses_data = []
+        for sc in enrollments:
+            att = existing_map.get(sc.pk)
+            batch_part = f" • {sc.batch.name}" if sc.batch else ""
+            courses_data.append({
+                "sc_id": sc.pk,
+                "label": f"{sc.course.code} — {sc.course.name}{batch_part}",
+                "course_status": sc.get_status_display(),
+                "attendance_status": att.status if att else "",
+                "remarks": att.remarks if att else "",
+                "marked_by": (
+                    (att.marked_by.get_full_name() or att.marked_by.username)
+                    if (att and att.marked_by)
+                    else ""
+                ),
+            })
+
+        return JsonResponse({
+            "ok": True,
+            "date": att_date.strftime("%Y-%m-%d"),
+            "date_display": att_date.strftime("%a, %d %b %Y"),
+            "is_sunday": att_date.weekday() == 6,
+            "is_future": att_date > timezone.localdate(),
+            "courses": courses_data,
+        })
+
+    def post(self, request):
+        sc_id = (request.POST.get("student_course_id") or "").strip()
+        att_date = self._parse_date(request.POST.get("date"))
+        action = (request.POST.get("action") or "save").strip()
+
+        if not sc_id.isdigit() or not att_date:
+            return JsonResponse({"ok": False, "error": "Missing course or valid date."}, status=400)
+
+        sc = get_object_or_404(StudentCourse.objects.select_related("student", "course"), pk=int(sc_id))
+        if not self._can_access_student(request.user, sc.student):
+            return JsonResponse({"ok": False, "error": "Permission denied for this student."}, status=403)
+
+        if action == "clear":
+            deleted, _ = Attendance.objects.filter(student_course=sc, date=att_date).delete()
+            if deleted:
+                messages.info(
+                    request,
+                    f"Cleared attendance for {sc.student.name} ({sc.course.code}) on {att_date.strftime('%d %b %Y')}.",
+                )
+            return JsonResponse({"ok": True, "action": "cleared"})
+
+        status = (request.POST.get("status") or "").strip()
+        remarks = (request.POST.get("remarks") or "").strip()
+
+        valid_statuses = {choice[0] for choice in Attendance.Status.choices}
+        if status not in valid_statuses:
+            return JsonResponse({"ok": False, "error": "Please select an attendance status."}, status=400)
+
+        # Guard: future dates can only be marked as planned Leave or Holiday
+        if att_date > timezone.localdate() and status not in (
+            Attendance.Status.LEAVE,
+            Attendance.Status.HOLIDAY,
+        ):
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "error": "Future dates can only be marked as Leave or Holiday.",
+                },
+                status=400,
+            )
+
+        att, created = Attendance.objects.update_or_create(
+            student_course=sc,
+            date=att_date,
+            defaults={
+                "status": status,
+                "remarks": remarks,
+                "marked_by": request.user,
+            },
+        )
+
+        verb = "Marked" if created else "Updated"
+        messages.success(
+            request,
+            f"{verb} {sc.student.name} ({sc.course.code}) as {att.get_status_display()} for {att_date.strftime('%d %b %Y')}.",
+        )
+        return JsonResponse({"ok": True, "action": "saved", "status": att.status})

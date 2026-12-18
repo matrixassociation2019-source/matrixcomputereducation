@@ -1,0 +1,149 @@
+<style>
+  .cal-day-clickable {
+    cursor: pointer;
+    transition: transform 0.1s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+  }
+  .cal-day-clickable:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.08);
+    outline: 2px solid #111111;
+    outline-offset: -2px;
+  }
+
+  .qm-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(17, 24, 39, 0.55);
+    z-index: 1050;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .qm-backdrop.is-open { display: flex; }
+
+  .qm-dialog {
+    background: #ffffff;
+    border-radius: 12px;
+    border-top: 4px solid #d32017;
+    width: 100%;
+    max-width: 460px;
+    padding: 20px 22px;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.22);
+  }
+  .qm-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 14px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #e5e7eb;
+  }
+  .qm-header h3 { margin: 0; font-size: 1.05rem; color: #111; }
+  .qm-close {
+    background: none;
+    border: none;
+    font-size: 1.35rem;
+    line-height: 1;
+    color: #6b7280;
+    cursor: pointer;
+  }
+  .qm-close:hover { color: #111; }
+
+  .qm-pills { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 6px; }
+  .qm-pill input { display: none; }
+  .qm-pill span {
+    display: inline-block;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1px solid #d1d5db;
+    background: #fff;
+    color: #374151;
+    transition: all 0.12s ease;
+  }
+  .qm-pill input:checked + span.st-PRESENT { background: #059669; color: #fff; border-color: #059669; }
+  .qm-pill input:checked + span.st-ABSENT  { background: #dc2626; color: #fff; border-color: #dc2626; }
+  .qm-pill input:checked + span.st-LATE    { background: #d97706; color: #fff; border-color: #d97706; }
+  .qm-pill input:checked + span.st-LEAVE   { background: #2563eb; color: #fff; border-color: #2563eb; }
+  .qm-pill input:checked + span.st-HOLIDAY { background: #7c3aed; color: #fff; border-color: #7c3aed; }
+
+  .qm-alert {
+    display: none;
+    padding: 8px 12px;
+    border-radius: 6px;
+    font-size: 0.82rem;
+    margin-bottom: 12px;
+  }
+  .qm-alert.is-error { display: block; background: #fef2f2; color: #991b1b; border: 1px solid #fca5a5; }
+  .qm-alert.is-warn  { display: block; background: #fffbeb; color: #92400e; border: 1px solid #fcd34d; }
+</style>
+
+<div id="quick-mark-modal" class="qm-backdrop" aria-hidden="true">
+  <div class="qm-dialog" role="dialog" aria-modal="true" aria-labelledby="qm-title">
+    <div class="qm-header">
+      <div>
+        <h3 id="qm-title">Mark Attendance</h3>
+        <small id="qm-subtitle" style="color:#4b5563;">Loading date...</small>
+      </div>
+      <button type="button" class="qm-close" id="qm-close-btn" aria-label="Close">&times;</button>
+    </div>
+
+    <div id="qm-notice" class="qm-alert"></div>
+
+    <form id="qm-form">
+      {% csrf_token %}
+      <input type="hidden" name="date" id="qm-date-input">
+
+      <div class="form-group">
+        <label class="form-label" for="qm-course-select">Enrolled Course</label>
+        <select name="student_course_id" id="qm-course-select" class="form-control" required></select>
+        <small id="qm-marked-meta" style="display:block; margin-top:4px; font-size:0.78rem; color:#6b7280;"></small>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Attendance Status</label>
+        <div class="qm-pills">
+          <label class="qm-pill">
+            <input type="radio" name="status" value="PRESENT">
+            <span class="st-PRESENT">Present</span>
+          </label>
+          <label class="qm-pill">
+            <input type="radio" name="status" value="ABSENT">
+            <span class="st-ABSENT">Absent</span>
+          </label>
+          <label class="qm-pill">
+            <input type="radio" name="status" value="LATE">
+            <span class="st-LATE">Late</span>
+          </label>
+          <label class="qm-pill">
+            <input type="radio" name="status" value="LEAVE">
+            <span class="st-LEAVE">Leave</span>
+          </label>
+          <label class="qm-pill">
+            <input type="radio" name="status" value="HOLIDAY">
+            <span class="st-HOLIDAY">Holiday</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="qm-remarks-input">Remarks (Optional)</label>
+        <input type="text" name="remarks" id="qm-remarks-input" class="form-control" placeholder="e.g., Came 15m late, medical leave...">
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:16px; flex-wrap:wrap;">
+        <button type="button" id="qm-clear-btn" class="btn btn-outline btn-sm" style="display:none; color:#dc2626; border-color:#fca5a5;">
+          Clear Mark
+        </button>
+        <div style="display:flex; gap:8px; margin-left:auto;">
+          <button type="button" id="qm-cancel-btn" class="btn btn-outline btn-sm">Cancel</button>
+          <button type="submit" id="qm-save-btn" class="btn btn-primary btn-sm">Save Attendance</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
