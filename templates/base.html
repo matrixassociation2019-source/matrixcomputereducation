@@ -46,6 +46,9 @@
         {% if request.user.is_manager or request.user.is_counsellor or request.user.is_trainer %}
         <a href="{% url 'reports:hub' %}" class="{% if request.resolver_match.app_name == 'reports' %}active{% endif %}">Reports</a>
         {% endif %}
+        {% if request.user.is_manager %}
+        <a href="{% url 'employees:employee_list' %}" class="{% if request.resolver_match.app_name == 'employees' %}active{% endif %}">Employees</a>
+        {% endif %}
       </div>
     </div>
 

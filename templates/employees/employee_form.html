@@ -1,0 +1,324 @@
+{% extends "base.html" %}
+{% block title %}{% if is_edit %}Edit {{ emp.full_name }}{% else %}Add New Employee{% endif %}{% endblock %}
+
+{% block extra_css %}
+<style>
+  .role-checkbox-grid { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+  .role-checkbox-grid label {
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
+    border: 1px solid #d1d5db; border-radius: 6px; background: #f9fafb;
+    font-size: 0.85rem; font-weight: 600; cursor: pointer;
+  }
+  .shift-card {
+    background: #f9fafb;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    padding: 12px 14px;
+    margin-bottom: 10px;
+  }
+  .shift-card-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    font-size: 0.82rem;
+    margin-top: 4px;
+  }
+  .section-head-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 18px 0 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #e5e7eb;
+  }
+  .section-head-row h3 {
+    font-size: 0.95rem;
+    margin: 0;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="card form-card" style="max-width:860px;">
+  <h2 style="margin-bottom:4px;">
+    {% if is_edit %}Edit Employee &mdash; {{ emp.full_name }} ({{ emp.employee_code }}){% else %}Add New Employee{% endif %}
+  </h2>
+  <p style="font-size:0.85rem; color:#4b5563; margin-bottom:18px;">
+    {% if is_edit %}
+      Update login info, assigned roles, centers, shifts, and HR profile details in one place.
+    {% else %}
+      Creates the staff login account, assigns their MIS role(s), centers, shifts, and saves their HR profile together.
+    {% endif %}
+  </p>
+
+  <form method="post">
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+      <div class="alert alert-error">{{ form.non_field_errors|striptags }}</div>
+    {% endif %}
+
+    <!-- 1. ACCOUNT & ROLE ACCESS -->
+    <h3 style="font-size:0.95rem; margin:0 0 10px; padding-bottom:6px; border-bottom:1px solid #e5e7eb;">
+      1. Account &amp; Role Access
+    </h3>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">First Name *</label>
+        {{ form.first_name }}
+        <div class="field-error">{{ form.first_name.errors|striptags }}</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Last Name</label>
+        {{ form.last_name }}
+        <div class="field-error">{{ form.last_name.errors|striptags }}</div>
+      </div>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Login Username *</label>
+        {{ form.username }}
+        <div class="field-error">{{ form.username.errors|striptags }}</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Email</label>
+        {{ form.email }}
+        <div class="field-error">{{ form.email.errors|striptags }}</div>
+      </div>
+    </div>
+
+    {% if not is_edit %}
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Initial Password *</label>
+          {{ form.password }}
+          <div class="field-error">{{ form.password.errors|striptags }}</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Confirm Password *</label>
+          {{ form.confirm_password }}
+          <div class="field-error">{{ form.confirm_password.errors|striptags }}</div>
+        </div>
+      </div>
+    {% endif %}
+
+    <div class="form-group">
+      <label class="form-label">Assigned MIS Roles * <small style="font-weight:400; color:#6b7280;">(Can select multiple)</small></label>
+      <div class="role-checkbox-grid">
+        {% for checkbox in form.roles %}
+          <label>{{ checkbox.tag }} {{ checkbox.choice_label }}</label>
+        {% endfor %}
+      </div>
+      <div class="field-error">{{ form.roles.errors|striptags }}</div>
+    </div>
+
+    <!-- 2. EMPLOYMENT & HR DETAILS -->
+    <h3 style="font-size:0.95rem; margin:18px 0 10px; padding-bottom:6px; border-bottom:1px solid #e5e7eb;">
+      2. Employment &amp; HR Details
+    </h3>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Designation / Job Title</label>
+        {{ form.designation }}
+      </div>
+      <div class="form-group">
+        <label class="form-label">Employment Type</label>
+        {{ form.employment_type }}
+      </div>
+      <div class="form-group">
+        <label class="form-label">Primary Center</label>
+        {{ form.primary_center }}
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Assigned Centers <small style="font-weight:400; color:#6b7280;">(Check all centers this employee attends)</small></label>
+      <div class="role-checkbox-grid">
+        {% for checkbox in form.assigned_centers %}
+          <label>{{ checkbox.tag }} {{ checkbox.choice_label }}</label>
+        {% endfor %}
+      </div>
+      <div class="field-error">{{ form.assigned_centers.errors|striptags }}</div>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Joining Date</label>
+        {{ form.joining_date }}
+      </div>
+      <div class="form-group">
+        <label class="form-label">Monthly Salary (&#8377;)</label>
+        {{ form.monthly_salary }}
+      </div>
+      <div class="form-group">
+        <label class="form-label">ID Proof Reference</label>
+        {{ form.id_proof_note }}
+      </div>
+    </div>
+
+    <!-- 3. CONTACT & EMERGENCY INFO -->
+    <h3 style="font-size:0.95rem; margin:18px 0 10px; padding-bottom:6px; border-bottom:1px solid #e5e7eb;">
+      3. Contact &amp; Emergency Info
+    </h3>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Mobile Number</label>
+        {{ form.mobile_no }}
+      </div>
+      <div class="form-group">
+        <label class="form-label">Alternate Phone</label>
+        {{ form.alternate_phone }}
+      </div>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Emergency Contact Name</label>
+        {{ form.emergency_contact_name }}
+      </div>
+      <div class="form-group">
+        <label class="form-label">Emergency Contact Phone</label>
+        {{ form.emergency_contact_phone }}
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Residential Address</label>
+      {{ form.address }}
+    </div>
+    <div class="form-group">
+      <label class="form-label">HR Remarks / Notes</label>
+      {{ form.notes }}
+    </div>
+
+    <!-- 4. DUTY SHIFT TIMINGS (DYNAMIC + ADD SHIFT) -->
+    <div class="section-head-row">
+      <h3>
+        4. Duty Shift Timings
+        <small style="font-weight:400; color:#6b7280;">(Split shifts or multi-center slots)</small>
+      </h3>
+      <button type="button" id="add-shift-btn" class="btn btn-dark btn-sm">+ Add Shift</button>
+    </div>
+
+    {{ shift_formset.management_form }}
+    {% if shift_formset.non_form_errors %}
+      <div class="alert alert-error">{{ shift_formset.non_form_errors|striptags }}</div>
+    {% endif %}
+
+    <div id="shift-rows-container">
+      {% for sf in shift_formset %}
+        <div class="shift-card">
+          {{ sf.id }}
+          {% if sf.non_field_errors %}
+            <div class="field-error" style="margin-bottom:6px;">{{ sf.non_field_errors|striptags }}</div>
+          {% endif %}
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Shift Label</label>
+              {{ sf.shift_label }}
+              <div class="field-error">{{ sf.shift_label.errors|striptags }}</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Center</label>
+              {{ sf.center }}
+              <div class="field-error">{{ sf.center.errors|striptags }}</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Start Time</label>
+              {{ sf.start_time }}
+              <div class="field-error">{{ sf.start_time.errors|striptags }}</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">End Time</label>
+              {{ sf.end_time }}
+              <div class="field-error">{{ sf.end_time.errors|striptags }}</div>
+            </div>
+          </div>
+          <div class="shift-card-footer">
+            <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+              {{ sf.is_active }} Active Shift
+            </label>
+            {% if sf.instance.pk %}
+              <label style="display:inline-flex; align-items:center; gap:6px; color:#dc2626; cursor:pointer;">
+                {{ sf.DELETE }} Remove Saved Shift
+              </label>
+            {% else %}
+              <button type="button" class="btn btn-outline btn-sm remove-shift-row" style="color:#dc2626; border-color:#fca5a5;">
+                &times; Remove
+              </button>
+            {% endif %}
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+
+    <!-- Hidden Prototype Row Cloned by "+ Add Shift" -->
+    <template id="empty-shift-template">
+      <div class="shift-card">
+        {{ shift_formset.empty_form.id }}
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Shift Label</label>
+            {{ shift_formset.empty_form.shift_label }}
+          </div>
+          <div class="form-group">
+            <label class="form-label">Center</label>
+            {{ shift_formset.empty_form.center }}
+          </div>
+          <div class="form-group">
+            <label class="form-label">Start Time</label>
+            {{ shift_formset.empty_form.start_time }}
+          </div>
+          <div class="form-group">
+            <label class="form-label">End Time</label>
+            {{ shift_formset.empty_form.end_time }}
+          </div>
+        </div>
+        <div class="shift-card-footer">
+          <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+            {{ shift_formset.empty_form.is_active }} Active Shift
+          </label>
+          <button type="button" class="btn btn-outline btn-sm remove-shift-row" style="color:#dc2626; border-color:#fca5a5;">
+            &times; Remove
+          </button>
+        </div>
+      </div>
+    </template>
+
+    <div class="action-bar" style="margin-top:16px;">
+      <button type="submit" class="btn btn-primary">{% if is_edit %}Save Changes{% else %}Create Employee{% endif %}</button>
+      <a href="{% if is_edit %}{% url 'employees:employee_detail' emp.pk %}{% else %}{% url 'employees:employee_list' %}{% endif %}" class="btn btn-outline">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  (function () {
+    const container = document.getElementById("shift-rows-container");
+    const addBtn = document.getElementById("add-shift-btn");
+    const template = document.getElementById("empty-shift-template");
+    const totalFormsInput = document.getElementById("id_{{ shift_formset.prefix }}-TOTAL_FORMS");
+
+    if (!container || !addBtn || !template || !totalFormsInput) return;
+
+    addBtn.addEventListener("click", function () {
+      const formIdx = parseInt(totalFormsInput.value, 10);
+      const html = template.innerHTML.replace(/__prefix__/g, formIdx);
+      container.insertAdjacentHTML("beforeend", html);
+      totalFormsInput.value = formIdx + 1;
+    });
+
+    container.addEventListener("click", function (e) {
+      const removeBtn = e.target.closest(".remove-shift-row");
+      if (!removeBtn) return;
+      const card = removeBtn.closest(".shift-card");
+      if (card) card.remove();
+    });
+  })();
+</script>
+{% endblock %}

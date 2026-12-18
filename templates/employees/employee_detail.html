@@ -1,0 +1,294 @@
+{% extends "base.html" %}
+{% block title %}{{ emp.full_name }} | Employee Profile{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">
+      {{ emp.full_name }}
+      <span class="badge badge-global">{{ emp.employee_code }}</span>
+      {% if emp.is_active %}
+        <span class="badge badge-active">Active</span>
+      {% else %}
+        <span class="badge badge-inactive">Relieved / Inactive</span>
+      {% endif %}
+    </h1>
+    <p class="page-subtitle">
+      @{{ emp.user.username }}
+      {% if emp.designation %}&bull; <strong>{{ emp.designation }}</strong>{% endif %}
+      &bull;
+      {% for r in emp.role_list %}
+        <span class="badge badge-cat">{{ r }}</span>
+      {% empty %}
+        <span class="badge badge-inactive">No Role Assigned</span>
+      {% endfor %}
+    </p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'employees:employee_list' %}" class="btn btn-outline">&larr; Directory</a>
+    <a href="{% url 'employees:employee_edit' emp.pk %}" class="btn btn-dark">Edit Profile &amp; Roles</a>
+    {% if not is_self %}
+      <form method="post" action="{% url 'employees:employee_toggle_active' emp.pk %}" style="display:inline;">
+        {% csrf_token %}
+        {% if emp.is_active %}
+          <button type="submit" class="btn btn-outline" style="border-color:#d97706; color:#92400e;"
+                  onclick="return confirm('Deactivate {{ emp.full_name }}? Their login will stop immediately, while all past MIS records remain safe.');">
+            Deactivate / Relieve
+          </button>
+        {% else %}
+          <button type="submit" class="btn btn-primary">Reactivate Account</button>
+        {% endif %}
+      </form>
+      <a href="{% url 'employees:employee_delete' emp.pk %}" class="btn btn-danger">Delete</a>
+    {% endif %}
+  </div>
+</div>
+
+<!-- 1. CORE HR DETAILS + MONTHLY DUTY SUMMARY -->
+<div class="card-grid" style="margin-bottom:24px;">
+  <div class="card">
+    <h3 style="margin:0 0 12px; font-size:1rem;">HR &amp; Contact Information</h3>
+    <table style="width:100%; font-size:0.86rem;">
+      <tr><td style="color:#6b7280; padding:4px 0;">Mobile / Alt</td><td><strong>{{ emp.mobile_no|default:"—" }}</strong>{% if emp.alternate_phone %} / {{ emp.alternate_phone }}{% endif %}</td></tr>
+      <tr><td style="color:#6b7280; padding:4px 0;">Email</td><td>{{ emp.user.email|default:"—" }}</td></tr>
+      <tr>
+  <td style="color:#6b7280; padding:4px 0;">Assigned Centers</td>
+  <td>
+    {% for c in emp.all_centers %}
+      <span class="badge {% if c == emp.primary_center %}badge-active{% else %}badge-center{% endif %}">
+        {{ c.name }}{% if c == emp.primary_center %} (Primary){% endif %}
+      </span>
+    {% empty %}
+      All / Unassigned
+    {% endfor %}
+  </td>
+</tr>
+      <tr><td style="color:#6b7280; padding:4px 0;">Employment</td><td>{{ emp.get_employment_type_display }} &bull; Joined <strong>{{ emp.joining_date|date:"d M Y" }}</strong></td></tr>
+      {% if emp.relieving_date %}
+        <tr><td style="color:#991b1b; padding:4px 0;">Relieving Date</td><td><strong style="color:#991b1b;">{{ emp.relieving_date|date:"d M Y" }}</strong></td></tr>
+      {% endif %}
+      <tr><td style="color:#6b7280; padding:4px 0;">Monthly Salary</td><td><strong>&#8377;{{ emp.monthly_salary|floatformat:2 }}</strong></td></tr>
+      <tr><td style="color:#6b7280; padding:4px 0;">ID Proof Ref</td><td>{{ emp.id_proof_note|default:"—" }}</td></tr>
+      <tr><td style="color:#6b7280; padding:4px 0;">Emergency Contact</td><td>{{ emp.emergency_contact_name|default:"—" }}{% if emp.emergency_contact_phone %} ({{ emp.emergency_contact_phone }}){% endif %}</td></tr>
+      <tr><td style="color:#6b7280; padding:4px 0;">Address</td><td>{{ emp.address|default:"—" }}</td></tr>
+      {% if emp.notes %}
+        <tr><td style="color:#6b7280; padding:4px 0;">HR Notes</td><td>{{ emp.notes }}</td></tr>
+      {% endif %}
+    </table>
+  </div>
+
+  <!-- Duty Shifts & Monthly Attendance Summary -->
+  <div class="card">
+    <h3 style="margin:0 0 12px; font-size:1rem;">Duty Shifts &amp; {{ today|date:"F Y" }} Attendance</h3>
+    <div style="display:flex; gap:14px; flex-wrap:wrap; margin-bottom:14px; font-size:0.86rem;">
+      <div><small style="color:#6b7280;">Days Present</small><br><strong style="font-size:1.15rem; color:#065f46;">{{ duty_summary.days_present }}</strong></div>
+      <div><small style="color:#6b7280;">Leave / Absent</small><br><strong style="font-size:1.15rem; color:#dc2626;">{{ duty_summary.days_leave_absent }}</strong></div>
+      <div><small style="color:#6b7280;">Hours Logged</small><br><strong style="font-size:1.15rem;">{{ duty_summary.total_hours_display }}</strong></div>
+      <div><small style="color:#6b7280;">Late Minutes</small><br><strong style="font-size:1.15rem; color:#d97706;">{{ duty_summary.total_late_minutes }}m</strong></div>
+    </div>
+
+ <strong style="font-size:0.84rem; color:#374151;">Duty Shift Timings ({{ shifts|length }}):</strong>
+{% if shifts %}
+  <div style="margin:8px 0 12px; display:flex; flex-direction:column; gap:6px;">
+    {% for sh in shifts %}
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; background:#f9fafb; border:1px solid #e5e7eb; padding:7px 10px; border-radius:6px; font-size:0.84rem;">
+        <div>
+          <strong>{{ sh.shift_label }}</strong>:
+          {{ sh.start_time|time:"h:i A" }} &ndash; {{ sh.end_time|time:"h:i A" }}
+          <span class="badge badge-center" style="margin-left:4px;">{{ sh.center.name|default:"All Centers" }}</span>
+          {% if not sh.is_active %}<span class="badge badge-inactive">Inactive</span>{% endif %}
+        </div>
+        <form method="post" action="{% url 'employees:shift_delete' emp.pk sh.pk %}" style="margin:0;">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-outline btn-sm" style="color:#dc2626; border-color:#fca5a5;"
+                  onclick="return confirm('Remove this shift?');">Remove</button>
+        </form>
+      </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <p style="font-size:0.82rem; color:#6b7280; margin:4px 0 10px;">No duty shifts configured yet.</p>
+{% endif %}
+
+<details style="margin:6px 0 12px;">
+  <summary style="cursor:pointer; font-size:0.84rem; font-weight:700; color:#1d4ed8;">+ Add Another Shift Timing</summary>
+  <form method="post" action="{% url 'employees:shift_add' emp.pk %}" style="margin-top:10px; background:#f9fafb; padding:10px; border-radius:8px; border:1px solid #e5e7eb;">
+    {% csrf_token %}
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Label</label>{{ shift_form.shift_label }}</div>
+      <div class="form-group"><label class="form-label">Center</label>{{ shift_form.center }}</div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Start Time</label>{{ shift_form.start_time }}</div>
+      <div class="form-group"><label class="form-label">End Time</label>{{ shift_form.end_time }}</div>
+    </div>
+    <label style="font-size:0.82rem; display:inline-flex; align-items:center; gap:5px; margin-bottom:8px;">
+      {{ shift_form.is_active }} Active Shift
+    </label><br>
+    <button type="submit" class="btn btn-primary btn-sm">Save Shift</button>
+  </form>
+</details>
+
+    <!-- Quick Manager Password Reset -->
+    <details style="margin-top:8px; padding-top:10px; border-top:1px solid #e5e7eb;">
+      <summary style="cursor:pointer; font-size:0.84rem; font-weight:700; color:#111;">Reset Login Password</summary>
+      <form method="post" action="{% url 'employees:employee_reset_password' emp.pk %}" style="margin-top:10px;">
+        {% csrf_token %}
+        <div class="form-row">
+          <div class="form-group">{{ pwd_form.new_password }}</div>
+          <div class="form-group">{{ pwd_form.confirm_password }}</div>
+        </div>
+        <button type="submit" class="btn btn-dark btn-sm">Update Password</button>
+      </form>
+    </details>
+  </div>
+</div>
+
+<!-- 2. TRAINER PANEL (AUTO-SHOWN FOR TRAINERS) -->
+{% if trainer_panel %}
+  <div class="card" style="margin-bottom:24px; border-top:4px solid #2563eb;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:14px;">
+      <h2 style="font-size:1.05rem; margin:0;">Trainer Performance &amp; &#8377;250 Exam Fee Settlement</h2>
+      <div style="display:flex; gap:6px;">
+        <a href="{% url 'reports:trainers' %}?trainer={{ emp.user.pk }}" class="btn btn-outline btn-sm">Full Trainer Report</a>
+        <a href="{% url 'exams:fee_settlement' %}?trainer={{ emp.user.pk }}" class="btn btn-dark btn-sm">&#8377;250 Handover Ledger</a>
+      </div>
+    </div>
+
+    <div class="card-grid" style="margin-bottom:16px;">
+      <div class="card" style="background:#f9fafb;">
+        <small style="color:#4b5563;">Active / Completed Courses</small>
+        <h3 style="margin:4px 0 0;">{{ trainer_panel.active_count }} Active &bull; {{ trainer_panel.completed_count }} Done</h3>
+        {% if trainer_panel.overdue_count %}<small style="color:#dc2626;">{{ trainer_panel.overdue_count }} overdue deadline(s)</small>{% endif %}
+      </div>
+      <div class="card" style="background:#f9fafb;">
+        <small style="color:#4b5563;">Exam Pass Rate</small>
+        <h3 style="margin:4px 0 0; color:#065f46;">
+          {% if trainer_panel.pass_rate is not None %}{{ trainer_panel.pass_rate }}%{% else %}N/A{% endif %}
+        </h3>
+        <small style="color:#6b7280;">{{ trainer_panel.exams_passed }} passed / {{ trainer_panel.exams_total }} graded</small>
+      </div>
+      <div class="card" style="background:#f9fafb;">
+        <small style="color:#4b5563;">&#8377;250 Pending Handover</small>
+        <h3 style="margin:4px 0 0; color:{% if trainer_panel.fee_pending > 0 %}#dc2626{% else %}#065f46{% endif %};">
+          &#8377;{{ trainer_panel.fee_pending|floatformat:2 }}
+        </h3>
+        <small style="color:#6b7280;">Taken &#8377;{{ trainer_panel.fee_taken|floatformat:0 }} &bull; Given &#8377;{{ trainer_panel.fee_given|floatformat:0 }}</small>
+      </div>
+    </div>
+
+    {% if trainer_panel.active_courses %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Active Student</th><th>Course</th><th>Center &amp; Batch</th><th>Expected End</th></tr></thead>
+          <tbody>
+            {% for sc in trainer_panel.active_courses %}
+              <tr>
+                <td><a href="{% url 'students:student_detail' sc.student.pk %}" style="font-weight:700; color:#111; text-decoration:none;">{{ sc.student.name }}</a></td>
+                <td><span class="badge badge-cat">{{ sc.course.code }}</span> {{ sc.course.name }}</td>
+                <td>{{ sc.center.name|default:"TBD" }} &bull; {{ sc.batch.name|default:"TBD" }}</td>
+                <td>
+                  {{ sc.expected_end_date|date:"d M Y"|default:"TBD" }}
+                  {% if sc.is_overdue %}<span class="badge badge-inactive">Overdue</span>{% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </div>
+{% endif %}
+
+<!-- 3. COUNSELLOR PANEL (AUTO-SHOWN FOR COUNSELLORS) -->
+{% if counsellor_panel %}
+  <div class="card" style="margin-bottom:24px; border-top:4px solid #059669;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:14px;">
+      <h2 style="font-size:1.05rem; margin:0;">Counsellor Portfolio &amp; Fee Recovery</h2>
+      <div style="display:flex; gap:6px;">
+        <a href="{% url 'reports:counsellors' %}?counsellor={{ emp.user.pk }}" class="btn btn-outline btn-sm">Counsellor Report</a>
+        <a href="{% url 'reports:overdue' %}?counsellor={{ emp.user.pk }}" class="btn btn-dark btn-sm">Overdue Fees</a>
+      </div>
+    </div>
+
+    <div class="card-grid" style="margin-bottom:16px;">
+      <div class="card" style="background:#f9fafb;">
+        <small style="color:#4b5563;">Assigned Students</small>
+        <h3 style="margin:4px 0 0;">{{ counsellor_panel.active_students }} Active <small style="color:#6b7280;">/ {{ counsellor_panel.total_students }} Total</small></h3>
+      </div>
+      <div class="card" style="background:#f9fafb;">
+        <small style="color:#4b5563;">Collected This Month</small>
+        <h3 style="margin:4px 0 0; color:#065f46;">&#8377;{{ counsellor_panel.collected_month|floatformat:2 }}</h3>
+      </div>
+      <div class="card" style="background:#f9fafb;">
+        <small style="color:#4b5563;">Pending Receivables (Overdue)</small>
+        <h3 style="margin:4px 0 0; color:#dc2626;">&#8377;{{ counsellor_panel.pending_receivables|floatformat:2 }}</h3>
+        <small style="color:#6b7280;">Overdue: {{ counsellor_panel.overdue_count }} (&#8377;{{ counsellor_panel.overdue_amount|floatformat:0 }})</small>
+      </div>
+      <div class="card" style="background:#f9fafb;">
+        <small style="color:#4b5563;">Lifetime Recovery %</small>
+        <h3 style="margin:4px 0 0; color:#065f46;">{{ counsellor_panel.recovery_pct }}%</h3>
+      </div>
+    </div>
+
+    {% if counsellor_panel.recent_students %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Recent Students</th><th>Mobile</th><th>Status</th><th>Remaining Fee</th></tr></thead>
+          <tbody>
+            {% for s in counsellor_panel.recent_students %}
+              <tr>
+                <td><a href="{% url 'students:student_detail' s.pk %}" style="font-weight:700; color:#111; text-decoration:none;">{{ s.name }}</a> <small>({{ s.short_id }})</small></td>
+                <td>{{ s.mobile_no }}</td>
+                <td><span class="badge {% if s.status == 'ACTIVE' %}badge-active{% else %}badge-global{% endif %}">{{ s.get_status_display }}</span></td>
+                <td><strong style="color:{% if s.remaining_fee > 0 %}#dc2626{% else %}#065f46{% endif %};">&#8377;{{ s.remaining_fee|floatformat:0 }}</strong></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </div>
+{% endif %}
+
+<!-- 4. ASSIGNED EXAM SESSIONS & RECENT DUTY LOGS -->
+<div class="card-grid">
+  {% if exam_sessions %}
+    <div class="table-wrap">
+      <h3 style="padding:12px 14px 4px; font-size:1rem;">Assigned Exam Sessions</h3>
+      <table>
+        <thead><tr><th>Session</th><th>Date</th><th>Students</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for s in exam_sessions %}
+            <tr>
+              <td><a href="{% url 'exams:session_detail' s.pk %}" style="font-weight:700; color:#111; text-decoration:none;">{{ s.title }}</a></td>
+              <td>{{ s.exam_date|date:"d M Y" }}</td>
+              <td>{{ s.reg_count }}</td>
+              <td><span class="badge badge-center">{{ s.get_status_display }}</span></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+
+  <div class="table-wrap">
+    <h3 style="padding:12px 14px 4px; font-size:1rem;">Recent Duty Attendance Logs</h3>
+    <table>
+      <thead><tr><th>Date</th><th>In &ndash; Out</th><th>Duration</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for log in duty_summary.recent_logs %}
+          <tr>
+            <td>{{ log.date|date:"d M Y" }}</td>
+            <td>{{ log.in_time|time:"h:i A"|default:"—" }} &ndash; {{ log.out_time|time:"h:i A"|default:"Active" }}</td>
+            <td>{{ log.duration_display }}{% if log.late_minutes %} <small style="color:#d97706;">(+{{ log.late_minutes }}m late)</small>{% endif %}</td>
+            <td><span class="badge badge-global">{{ log.get_status_display }}</span></td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="4">No duty punch logs recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

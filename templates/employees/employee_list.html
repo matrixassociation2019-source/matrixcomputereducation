@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% block title %}Employees &amp; Staff Directory{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Employees &amp; Staff Directory</h1>
+    <p class="page-subtitle">Unified staff management across Trainers, Counsellors, Exam Managers, Batch Managers, and Telecallers.</p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'employees:employee_create' %}" class="btn btn-primary">+ Add Employee</a>
+  </div>
+</div>
+
+<!-- KPI Strip -->
+<div class="card-grid" style="margin-bottom:20px;">
+  <a href="?status=active" class="card" style="text-decoration:none; color:inherit; border-top:4px solid #059669;">
+    <small style="color:#4b5563;">Active Staff</small>
+    <h2 style="margin-top:4px; color:#065f46;">{{ kpis.active }}</h2>
+    <small style="color:#6b7280;">Out of {{ kpis.total }} total</small>
+  </a>
+  <a href="?status=active&role=TRAINER" class="card" style="text-decoration:none; color:inherit; border-top:4px solid #2563eb;">
+    <small style="color:#4b5563;">Active Trainers</small>
+    <h2 style="margin-top:4px;">{{ kpis.trainers }}</h2>
+  </a>
+  <a href="?status=active&role=COUNSELLOR" class="card" style="text-decoration:none; color:inherit; border-top:4px solid #7c3aed;">
+    <small style="color:#4b5563;">Active Counsellors</small>
+    <h2 style="margin-top:4px;">{{ kpis.counsellors }}</h2>
+  </a>
+  <a href="?status=inactive" class="card" style="text-decoration:none; color:inherit; border-top:4px solid #6b7280;">
+    <small style="color:#4b5563;">Relieved / Inactive</small>
+    <h2 style="margin-top:4px; color:#6b7280;">{{ kpis.inactive }}</h2>
+  </a>
+</div>
+
+<!-- Filters -->
+<form method="get" class="filter-bar" style="align-items:flex-end;">
+  <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Search name, code, username, mobile...">
+  <select name="role" class="form-control">
+    <option value="">All Roles</option>
+    {% for val, label in role_choices %}
+      <option value="{{ val }}" {% if selected_role == val %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <select name="center" class="form-control">
+    <option value="">All Centers</option>
+    {% for c in centers %}
+      <option value="{{ c.pk }}" {% if selected_center == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>
+    {% endfor %}
+  </select>
+  <select name="status" class="form-control">
+    <option value="active" {% if selected_status == 'active' %}selected{% endif %}>Active Only</option>
+    <option value="inactive" {% if selected_status == 'inactive' %}selected{% endif %}>Inactive / Relieved</option>
+    <option value="all" {% if selected_status == 'all' %}selected{% endif %}>All Staff</option>
+  </select>
+  <button type="submit" class="btn btn-dark">Filter</button>
+  <a href="{% url 'employees:employee_list' %}" class="btn btn-outline">Reset</a>
+</form>
+
+<!-- Employee Table -->
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Employee &amp; Shift Timings</th>
+        <th>Roles</th>
+        <th>Center &amp; Type</th>
+        <th>Contact</th>
+        <th>Status</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for emp in employees %}
+        <tr>
+          <td>
+            <a href="{% url 'employees:employee_detail' emp.pk %}" style="font-weight:700; color:#111; text-decoration:none;">
+              {{ emp.full_name }}
+            </a>
+            <span class="badge badge-global">{{ emp.employee_code }}</span>
+            {% if emp.designation %}
+              <small style="color:#6b7280;">&bull; {{ emp.designation }}</small>
+            {% endif %}
+
+            <div style="margin-top:4px; font-size:0.8rem;">
+              {% for sh in emp.user.shifts.all %}
+                {% if sh.is_active %}
+                  <div style="color:#374151; margin-top:2px;">
+                    <strong>{{ sh.shift_label }}:</strong>
+                    {{ sh.start_time|time:"h:i A" }}&ndash;{{ sh.end_time|time:"h:i A" }}
+                    {% if sh.center %}
+                      <small style="color:#6b7280;">({{ sh.center.name }})</small>
+                    {% endif %}
+                  </div>
+                {% endif %}
+              {% empty %}
+                <small style="color:#9ca3af;">No shift timings assigned</small>
+              {% endfor %}
+            </div>
+          </td>
+
+          <td>
+            <div style="display:flex; gap:4px; flex-wrap:wrap;">
+              {% for r in emp.role_list %}
+                <span class="badge badge-cat">{{ r }}</span>
+              {% empty %}
+                <span class="badge badge-inactive">No Role</span>
+              {% endfor %}
+            </div>
+          </td>
+
+          <td style="font-size:0.82rem;">
+            <div style="display:flex; gap:4px; flex-wrap:wrap; margin-bottom:4px;">
+              {% for c in emp.all_centers %}
+                <span class="badge badge-center">{{ c.name }}</span>
+              {% empty %}
+                <span style="color:#6b7280;">All / Unassigned</span>
+              {% endfor %}
+            </div>
+            <small style="color:#6b7280;">
+              {{ emp.get_employment_type_display }} &bull; Joined {{ emp.joining_date|date:"d M Y" }}
+            </small>
+          </td>
+
+          <td style="font-size:0.84rem;">
+            {{ emp.mobile_no|default:"—" }}<br>
+            <small style="color:#6b7280;">{{ emp.user.email|default:"" }}</small>
+          </td>
+
+          <td>
+            {% if emp.is_active %}
+              <span class="badge badge-active">Active</span>
+            {% else %}
+              <span class="badge badge-inactive">Relieved</span>
+              {% if emp.relieving_date %}
+                <br><small style="color:#6b7280;">{{ emp.relieving_date|date:"d M Y" }}</small>
+              {% endif %}
+            {% endif %}
+          </td>
+
+          <td>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <a href="{% url 'employees:employee_detail' emp.pk %}" class="btn btn-primary btn-sm">View Profile</a>
+              <a href="{% url 'employees:employee_edit' emp.pk %}" class="btn btn-outline btn-sm">Edit</a>
+            </div>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6">No employees match the selected filters.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

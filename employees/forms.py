@@ -1,0 +1,219 @@
+from django import forms
+from django.contrib.auth.models import Group
+from django.db import transaction
+from django.forms import inlineformset_factory
+
+from accounts.models import RoleChoices, User
+from attendance.models import StaffShift
+from centers.models import Center
+from .models import Employee
+
+
+def get_role_choices():
+    if hasattr(RoleChoices, "choices"):
+        return list(RoleChoices.choices)
+    return [
+        (val, val.replace("_", " ").title())
+        for attr, val in vars(RoleChoices).items()
+        if attr.isupper() and isinstance(val, str)
+    ]
+
+
+def sync_user_roles(user: User, selected_roles: list[str]):
+    groups = [Group.objects.get_or_create(name=role_name)[0] for role_name in selected_roles]
+    user.groups.set(groups)
+
+
+class BaseEmployeeForm(forms.ModelForm):
+    username = forms.CharField(
+        max_length=150,
+        widget=forms.TextInput(attrs={"class": "form-control", "placeholder": "e.g., rahul_sir"}),
+    )
+    first_name = forms.CharField(
+        max_length=150,
+        widget=forms.TextInput(attrs={"class": "form-control", "placeholder": "First name"}),
+    )
+    last_name = forms.CharField(
+        max_length=150,
+        required=False,
+        widget=forms.TextInput(attrs={"class": "form-control", "placeholder": "Last name"}),
+    )
+    email = forms.EmailField(
+        required=False,
+        widget=forms.EmailInput(attrs={"class": "form-control", "placeholder": "name@matrix.in"}),
+    )
+    roles = forms.MultipleChoiceField(
+        choices=[],
+        widget=forms.CheckboxSelectMultiple(),
+        help_text="Select one or more roles (e.g., Trainer + Exam Manager).",
+    )
+
+    class Meta:
+        model = Employee
+        fields = [
+            "mobile_no",
+            "alternate_phone",
+            "designation",
+            "employment_type",
+            "primary_center",
+            "assigned_centers",
+            "joining_date",
+            "monthly_salary",
+            "id_proof_note",
+            "emergency_contact_name",
+            "emergency_contact_phone",
+            "address",
+            "notes",
+        ]
+        widgets = {
+            "mobile_no": forms.TextInput(attrs={"class": "form-control", "placeholder": "10-digit mobile"}),
+            "alternate_phone": forms.TextInput(attrs={"class": "form-control", "placeholder": "Optional"}),
+            "designation": forms.TextInput(attrs={"class": "form-control", "placeholder": "e.g., Python Trainer"}),
+            "employment_type": forms.Select(attrs={"class": "form-control"}),
+            "primary_center": forms.Select(attrs={"class": "form-control"}),
+            "assigned_centers": forms.CheckboxSelectMultiple(),
+            "joining_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+            "monthly_salary": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "0"}),
+            "id_proof_note": forms.TextInput(attrs={"class": "form-control", "placeholder": "e.g., Aadhaar ****1234"}),
+            "emergency_contact_name": forms.TextInput(attrs={"class": "form-control", "placeholder": "Contact person"}),
+            "emergency_contact_phone": forms.TextInput(attrs={"class": "form-control", "placeholder": "Phone number"}),
+            "address": forms.Textarea(attrs={"class": "form-control", "rows": 2, "placeholder": "Residential address..."}),
+            "notes": forms.Textarea(attrs={"class": "form-control", "rows": 2, "placeholder": "Internal HR remarks..."}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        active_centers = Center.objects.filter(is_active=True).order_by("name")
+        self.fields["roles"].choices = get_role_choices()
+        self.fields["primary_center"].queryset = active_centers
+        self.fields["assigned_centers"].queryset = active_centers
+        self.fields["assigned_centers"].required = False
+
+
+class EmployeeCreateForm(BaseEmployeeForm):
+    password = forms.CharField(
+        min_length=6,
+        widget=forms.PasswordInput(attrs={"class": "form-control", "placeholder": "Minimum 6 characters"}),
+    )
+    confirm_password = forms.CharField(
+        widget=forms.PasswordInput(attrs={"class": "form-control", "placeholder": "Re-enter password"}),
+    )
+
+    def clean_username(self):
+        username = self.cleaned_data["username"].strip()
+        if User.objects.filter(username__iexact=username).exists():
+            raise forms.ValidationError("This username is already taken.")
+        return username
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("password") and cleaned.get("confirm_password"):
+            if cleaned["password"] != cleaned["confirm_password"]:
+                self.add_error("confirm_password", "Passwords do not match.")
+        return cleaned
+
+    @transaction.atomic
+    def save(self, commit=True):
+        user = User.objects.create_user(
+            username=self.cleaned_data["username"],
+            password=self.cleaned_data["password"],
+            first_name=self.cleaned_data["first_name"].strip(),
+            last_name=self.cleaned_data.get("last_name", "").strip(),
+            email=self.cleaned_data.get("email", "").strip(),
+        )
+        sync_user_roles(user, self.cleaned_data["roles"])
+
+        emp, _ = Employee.objects.get_or_create(user=user)
+        selected_centers = list(self.cleaned_data.get("assigned_centers") or [])
+        for field_name in self._meta.fields:
+            if field_name == "assigned_centers":
+                continue
+            setattr(emp, field_name, self.cleaned_data[field_name])
+
+        if emp.primary_center and emp.primary_center not in selected_centers:
+            selected_centers.append(emp.primary_center)
+
+        if commit:
+            emp.save()
+            emp.assigned_centers.set(selected_centers)
+        return emp
+
+
+class EmployeeUpdateForm(BaseEmployeeForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance and self.instance.user_id:
+            u = self.instance.user
+            self.fields["username"].initial = u.username
+            self.fields["first_name"].initial = u.first_name
+            self.fields["last_name"].initial = u.last_name
+            self.fields["email"].initial = u.email
+            self.fields["roles"].initial = list(u.groups.values_list("name", flat=True))
+
+    def clean_username(self):
+        username = self.cleaned_data["username"].strip()
+        if User.objects.filter(username__iexact=username).exclude(pk=self.instance.user_id).exists():
+            raise forms.ValidationError("Another user already has this username.")
+        return username
+
+    @transaction.atomic
+    def save(self, commit=True):
+        emp = super().save(commit=False)
+        u = emp.user
+        u.username = self.cleaned_data["username"]
+        u.first_name = self.cleaned_data["first_name"].strip()
+        u.last_name = self.cleaned_data.get("last_name", "").strip()
+        u.email = self.cleaned_data.get("email", "").strip()
+
+        selected_centers = list(self.cleaned_data.get("assigned_centers") or [])
+        if emp.primary_center and emp.primary_center not in selected_centers:
+            selected_centers.append(emp.primary_center)
+
+        if commit:
+            u.save()
+            sync_user_roles(u, self.cleaned_data["roles"])
+            emp.save()
+            emp.assigned_centers.set(selected_centers)
+        return emp
+
+
+class StaffShiftForm(forms.ModelForm):
+    class Meta:
+        model = StaffShift
+        fields = ["shift_label", "center", "start_time", "end_time", "is_active"]
+        widgets = {
+            "shift_label": forms.TextInput(attrs={"class": "form-control", "placeholder": "e.g., Morning / Evening"}),
+            "center": forms.Select(attrs={"class": "form-control"}),
+            "start_time": forms.TimeInput(attrs={"class": "form-control", "type": "time"}),
+            "end_time": forms.TimeInput(attrs={"class": "form-control", "type": "time"}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["center"].queryset = Center.objects.filter(is_active=True).order_by("name")
+        self.fields["center"].empty_label = "All Centers"
+
+
+StaffShiftFormSet = inlineformset_factory(
+    User,
+    StaffShift,
+    form=StaffShiftForm,
+    extra=1,
+    can_delete=True,
+)
+
+
+class EmployeePasswordResetForm(forms.Form):
+    new_password = forms.CharField(
+        min_length=6,
+        widget=forms.PasswordInput(attrs={"class": "form-control", "placeholder": "New password (min 6 chars)"}),
+    )
+    confirm_password = forms.CharField(
+        widget=forms.PasswordInput(attrs={"class": "form-control", "placeholder": "Confirm new password"}),
+    )
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("new_password") != cleaned.get("confirm_password"):
+            self.add_error("confirm_password", "Passwords do not match.")
+        return cleaned

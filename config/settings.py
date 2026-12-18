@@ -52,7 +52,8 @@ INSTALLED_APPS = [
     "exams",
     "certificates",
     "reports",
-    "dashboard"
+    "dashboard",
+    "employees"
 ]
 
 MIDDLEWARE = [

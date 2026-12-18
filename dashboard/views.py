@@ -14,6 +14,7 @@ from courses.models import Course
 from exams.models import ExamSession, StudentExam, TrainerFeeHandover
 from reports.utils import get_installment_meta
 from students.models import Installment, InstallmentSchedule, Student, StudentCourse
+from employees.models import Employee
 
 
 def _safe_url(*url_names, query=""):
@@ -755,5 +756,15 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                     "url": course_url,
                     "accent": "#374151",
                 })
+            if is_manager:
+                emp_url = _safe_url("employees:employee_list")
+                if emp_url:
+                    cards.append({
+                        "title": "Employees & Staff HR",
+                        "desc": "Add staff, assign roles, view performance profiles, and manage access.",
+                        "stat": f"{Employee.objects.filter(user__is_active=True).count()} Active Staff",
+                        "url": emp_url,
+                        "accent": "#111111",
+                    })
 
         return [c for c in cards if c["url"]]

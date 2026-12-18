@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Delete {{ emp.full_name }}{% endblock %}
+
+{% block content %}
+<div class="card form-card" style="max-width:640px;">
+  <h2 style="margin-bottom:8px; color:#991b1b;">Delete Employee Account</h2>
+  <p style="font-size:0.9rem; color:#374151; margin-bottom:16px;">
+    <strong>{{ emp.full_name }}</strong> ({{ emp.employee_code }} &bull; @{{ emp.user.username }})
+  </p>
+
+  {% if is_self %}
+    <div class="alert alert-error">You cannot delete your own active Manager account.</div>
+    <a href="{% url 'employees:employee_detail' emp.pk %}" class="btn btn-outline">Back to Profile</a>
+
+  {% elif blockers %}
+    <div class="alert" style="background:#fffbeb; border:1px solid #fcd34d; color:#92400e; padding:12px 16px; border-radius:8px; margin-bottom:16px;">
+      <strong>Permanent Delete Blocked (Historical Data Exists):</strong>
+      Deleting this user would break institute audit trails, fee receipts, or attendance records.
+      <ul style="margin:8px 0 0 18px;">
+        {% for label, cnt in blockers %}
+          <li><strong>{{ cnt }}</strong> {{ label }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+
+    <div class="action-bar">
+      {% if emp.is_active %}
+        <form method="post" action="{% url 'employees:employee_toggle_active' emp.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-primary">Deactivate / Relieve Instead (Recommended)</button>
+        </form>
+      {% endif %}
+      <a href="{% url 'employees:employee_detail' emp.pk %}" class="btn btn-outline">Back to Profile</a>
+    </div>
+
+  {% else %}
+    <p style="font-size:0.86rem; color:#4b5563; margin-bottom:16px;">
+      No operational MIS records are linked to this employee. Permanently deleting will remove both their login account and HR profile. This action cannot be undone.
+    </p>
+    <form method="post" class="action-bar">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-danger">Confirm Permanent Delete</button>
+      <a href="{% url 'employees:employee_detail' emp.pk %}" class="btn btn-outline">Cancel</a>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}
