@@ -174,21 +174,40 @@
       <div>
         <strong>Duty Today:</strong> {{ my_punch.total_display }}
         {% if my_punch.open_session %}
-          <span class="badge badge-active" style="margin-left:4px;">In since {{ my_punch.open_session.in_time|time:"h:i A" }}</span>
+          <span class="badge badge-active" style="margin-left:4px;">
+            In since {{ my_punch.open_session.in_time|time:"h:i A" }}{% if my_punch.open_session.center %} &bull; {{ my_punch.open_session.center.name }}{% endif %}
+          </span>
+          {% if my_punch.open_session.late_minutes %}
+            <span class="badge" style="margin-left:4px; background:#fffbeb; color:#92400e; border:1px solid #fcd34d;">
+              +{{ my_punch.open_session.late_display }} late
+            </span>
+          {% endif %}
         {% else %}
           <span class="badge badge-inactive" style="margin-left:4px;">Checked Out</span>
+          {% if not my_punch.show_center_dropdown and my_punch.default_center %}
+            <span class="badge badge-center" style="margin-left:4px;">{{ my_punch.default_center.name }}</span>
+          {% endif %}
         {% endif %}
       </div>
-      <form method="post" action="{{ urls.staff_punch }}" style="display:flex; gap:6px; align-items:center;">
+
+      <form method="post" action="{{ urls.staff_punch }}" style="display:flex; gap:6px; align-items:center; margin:0;">
         {% csrf_token %}
         <input type="hidden" name="next" value="{% url 'dashboard' %}">
         {% if not my_punch.open_session %}
-          <select name="center" class="form-control" style="padding:4px 8px; font-size:0.8rem; width:auto;">
-            <option value="">Center (Optional)</option>
-            {% for c in my_punch.centers %}
-              <option value="{{ c.pk }}">{{ c.name }}</option>
-            {% endfor %}
-          </select>
+          {% if my_punch.show_center_dropdown %}
+            <select name="center" class="form-control" style="padding:4px 8px; font-size:0.8rem; width:auto;" aria-label="Select Center">
+              {% if my_punch.allow_blank_center %}
+                <option value="">All / Select Center</option>
+              {% endif %}
+              {% for c in my_punch.centers %}
+                <option value="{{ c.pk }}" {% if my_punch.default_center and c.pk == my_punch.default_center.pk %}selected{% endif %}>
+                  {{ c.name }}
+                </option>
+              {% endfor %}
+            </select>
+          {% elif my_punch.default_center %}
+            <input type="hidden" name="center" value="{{ my_punch.default_center.pk }}">
+          {% endif %}
           <button type="submit" class="btn btn-primary btn-sm">Check In</button>
         {% else %}
           <button type="submit" class="btn btn-dark btn-sm">Check Out</button>

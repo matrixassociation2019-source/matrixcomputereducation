@@ -200,13 +200,13 @@ def format_minutes(total_mins: int) -> str:
 class StaffSelfPunchView(LoginRequiredMixin, View):
     """
     1-Click Check In / Check Out for any logged-in staff member.
-    Automatically creates a new session row on each Check In so split shifts
-    (e.g., 8 AM - 12 PM and 4 PM - 9 PM) are calculated accurately.
+    - Supports multiple sessions per day (split shifts).
+    - Validates the submitted center and falls back to employee_profile.primary_center.
+    - Preserves Check-In late_minutes when Checking Out.
     """
     def post(self, request):
         today = timezone.localdate()
         now_time = timezone.localtime().time().replace(second=0, microsecond=0)
-        center_id = request.POST.get("center") or None
 
         open_session = (
             StaffTimeLog.objects.filter(staff=request.user, date=today, out_time__isnull=True)
@@ -222,9 +222,29 @@ class StaffSelfPunchView(LoginRequiredMixin, View):
             )
             messages.success(
                 request,
-                f"Checked Out at {now_time.strftime('%I:%M %p')}. Session: {open_session.duration_display} | Total Today: {format_minutes(total_mins)}.",
+                f"Checked Out at {now_time.strftime('%I:%M %p')}. "
+                f"Session: {open_session.duration_display} | Total Today: {format_minutes(total_mins)}.",
             )
         else:
+            raw_center = (request.POST.get("center") or "").strip()
+            center_id = None
+            if raw_center.isdigit():
+                center_id = (
+                    Center.objects.filter(pk=int(raw_center), is_active=True)
+                    .values_list("pk", flat=True)
+                    .first()
+                )
+
+            # Server-side fallback to employee's primary center if no center was submitted
+            if center_id is None:
+                emp = getattr(request.user, "employee_profile", None)
+                if emp and emp.primary_center_id:
+                    center_id = (
+                        Center.objects.filter(pk=emp.primary_center_id, is_active=True)
+                        .values_list("pk", flat=True)
+                        .first()
+                    )
+
             log = StaffTimeLog.objects.create(
                 staff=request.user,
                 date=today,
@@ -233,7 +253,11 @@ class StaffSelfPunchView(LoginRequiredMixin, View):
                 status=StaffTimeLog.Status.PRESENT,
                 marked_by=request.user,
             )
-            late_note = f" ({log.late_display} late after {StaffTimeLog.LATE_GRACE_MINUTES}m grace)" if log.late_minutes > 0 else ""
+            late_note = (
+                f" ({log.late_display} late after {StaffTimeLog.LATE_GRACE_MINUTES}m grace)"
+                if log.late_minutes > 0
+                else ""
+            )
             messages.success(request, f"Checked In at {now_time.strftime('%I:%M %p')}{late_note}.")
 
         return redirect(request.POST.get("next") or "dashboard")

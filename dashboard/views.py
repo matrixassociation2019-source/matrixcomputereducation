@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 from django.apps import apps
@@ -7,14 +8,14 @@ from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 from django.views.generic import TemplateView
 
-from attendance.models import Attendance, StaffTimeLog
+from attendance.models import Attendance, StaffShift, StaffTimeLog
 from centers.models import Center
 from certificates.models import Certificate
 from courses.models import Course
+from employees.models import Employee
 from exams.models import ExamSession, StudentExam, TrainerFeeHandover
 from reports.utils import get_installment_meta
 from students.models import Installment, InstallmentSchedule, Student, StudentCourse
-from employees.models import Employee
 
 
 def _safe_url(*url_names, query=""):
@@ -63,7 +64,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         is_course_manager = getattr(user, "is_course_manager", False)
         is_telecaller = getattr(user, "is_telecaller", False)
 
-        # Zone 1: Duty Check-In Strip & Quick Actions
+        # Zone 1: Duty Check-In Strip (with smart primary/shift center auto-selection) & Quick Actions
         my_punch = self._build_my_punch(user, today)
         quick_actions = self._build_quick_actions(
             is_manager, is_counsellor, is_trainer, is_exam_manager, is_batch_manager
@@ -161,16 +162,75 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         return context
 
     def _build_my_punch(self, user, today):
-        sessions = list(StaffTimeLog.objects.filter(staff=user, date=today).order_by("in_time"))
+        now_time = timezone.localtime().time()
+        sessions = list(
+            StaffTimeLog.objects.filter(staff=user, date=today)
+            .select_related("center")
+            .order_by("in_time")
+        )
         open_session = next((s for s in reversed(sessions) if s.in_time and not s.out_time), None)
         total_mins = sum(s.duration_minutes for s in sessions)
         hrs, rem = divmod(total_mins, 60)
         total_display = f"{hrs}h {rem}m" if hrs else f"{rem}m"
+
+        # 1. Gather employee's active centers (primary_center -> assigned_centers -> active shift centers)
+        emp = (
+            Employee.objects.filter(user=user)
+            .select_related("primary_center")
+            .prefetch_related("assigned_centers")
+            .first()
+        )
+        active_shifts = list(
+            StaffShift.objects.filter(staff=user, is_active=True)
+            .select_related("center")
+            .order_by("start_time")
+        )
+
+        centers = []
+        seen_ids = set()
+
+        def _add_center(center_obj):
+            if center_obj and getattr(center_obj, "is_active", True) and center_obj.pk not in seen_ids:
+                seen_ids.add(center_obj.pk)
+                centers.append(center_obj)
+
+        if emp:
+            _add_center(emp.primary_center)
+            for c in emp.assigned_centers.filter(is_active=True).order_by("name"):
+                _add_center(c)
+        for sh in active_shifts:
+            _add_center(sh.center)
+
+        is_restricted_centers = len(centers) > 0
+        if not centers:
+            centers = list(Center.objects.filter(is_active=True).order_by("name"))
+
+        # 2. Pick best default center: active/upcoming shift center -> primary_center -> single center
+        default_center = None
+        now_dt = datetime.combine(today, now_time)
+        valid_center_ids = {c.pk for c in centers}
+        for sh in active_shifts:
+            if not sh.center or sh.center_id not in valid_center_ids:
+                continue
+            start_dt = datetime.combine(today, sh.start_time)
+            end_dt = datetime.combine(today, sh.end_time)
+            if (start_dt - timedelta(hours=2)) <= now_dt <= end_dt:
+                default_center = sh.center
+                break
+
+        if not default_center and emp and emp.primary_center and emp.primary_center.is_active:
+            default_center = emp.primary_center
+        if not default_center and len(centers) == 1:
+            default_center = centers[0]
+
         return {
             "sessions": sessions,
             "open_session": open_session,
             "total_display": total_display,
-            "centers": Center.objects.filter(is_active=True).order_by("name"),
+            "centers": centers,
+            "default_center": default_center,
+            "show_center_dropdown": len(centers) > 1,
+            "allow_blank_center": not is_restricted_centers,
         }
 
     def _build_quick_actions(self, is_manager, is_counsellor, is_trainer, is_exam_manager, is_batch_manager):
@@ -304,7 +364,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
     def _build_course_and_approval_alerts(
         self, user, is_manager, is_counsellor, is_trainer, is_course_manager, is_batch_manager
     ):
-        sc_qs = StudentCourse.objects.select_related("student")
+        sc_qs = StudentCourse.objects.select_related("student", "course")
         if not (is_manager or is_course_manager or is_batch_manager):
             role_q = Q()
             if is_counsellor:
@@ -327,7 +387,8 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         fee_change_requests = 0
         if is_manager:
             fee_change_requests = (
-                _safe_pending_model_count("students", "FeeChangeRequest")
+                _safe_pending_model_count("accounts", "FeeChangeRequest")
+                or _safe_pending_model_count("students", "FeeChangeRequest")
                 or _safe_pending_model_count("students", "StudentFeeChangeRequest")
             )
 
@@ -425,11 +486,20 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         exam_cert_desk,
     ):
         if is_manager:
-            pending_mgr_actions = (
-                (course_alerts["ext_requests"] if course_alerts else 0)
-                + (course_alerts["fee_change_requests"] if course_alerts else 0)
-                + (exam_cert_desk["trainers_holding_cash"] if exam_cert_desk else 0)
-            )
+            ext_cnt = course_alerts["ext_requests"] if course_alerts else 0
+            fee_cnt = course_alerts["fee_change_requests"] if course_alerts else 0
+            cash_cnt = exam_cert_desk["trainers_holding_cash"] if exam_cert_desk else 0
+            pending_mgr_actions = ext_cnt + fee_cnt + cash_cnt
+
+            if fee_cnt > 0:
+                pending_url = _safe_url("students:fee_change_list", "students:fee_change_requests", "students:fee_request_list")
+            elif ext_cnt > 0:
+                pending_url = _safe_url("students:extension_list")
+            elif cash_cnt > 0:
+                pending_url = _safe_url("exams:fee_settlement")
+            else:
+                pending_url = _safe_url("students:extension_list") or _safe_url("exams:fee_settlement")
+
             return [
                 {
                     "label": "Collected Today",
@@ -463,13 +533,9 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 {
                     "label": "Pending Manager Actions",
                     "value": str(pending_mgr_actions),
-                    "sub": (
-                        f"Ext: {course_alerts['ext_requests']} • "
-                        f"Fee Req: {course_alerts['fee_change_requests']} • "
-                        f"Cash Handovers: {exam_cert_desk['trainers_holding_cash']}"
-                    ),
+                    "sub": f"Ext: {ext_cnt} • Fee Req: {fee_cnt} • Cash Handovers: {cash_cnt}",
                     "accent": "#d97706" if pending_mgr_actions > 0 else "#059669",
-                    "url": _safe_url("students:extension_list") or _safe_url("exams:fee_settlement"),
+                    "url": pending_url,
                 },
             ]
 
@@ -653,10 +719,14 @@ class DashboardView(LoginRequiredMixin, TemplateView):
 
         if is_manager or is_counsellor or is_batch_manager or is_trainer:
             st_qs = Student.objects.filter(status="ACTIVE")
-            if is_counsellor and not is_manager:
-                st_qs = st_qs.filter(counsellor=user)
-            elif is_trainer and not (is_manager or is_batch_manager):
-                st_qs = st_qs.filter(enrollments__trainer=user).distinct()
+            if not (is_manager or is_batch_manager):
+                role_q = Q()
+                if is_counsellor:
+                    role_q |= Q(counsellor=user)
+                if is_trainer:
+                    role_q |= Q(enrollments__trainer=user)
+                if role_q:
+                    st_qs = st_qs.filter(role_q).distinct()
             cards.append({
                 "title": "Students & Admissions",
                 "desc": "Profiles, fee installments, payment schedules, and activity logs.",
