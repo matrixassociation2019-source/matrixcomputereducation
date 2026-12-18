@@ -16,6 +16,7 @@ from employees.models import Employee
 from exams.models import ExamSession, StudentExam, TrainerFeeHandover
 from reports.utils import get_installment_meta
 from students.models import Installment, InstallmentSchedule, Student, StudentCourse
+from whatsapp.models import WhatsAppLog
 
 
 def _safe_url(*url_names, query=""):
@@ -310,6 +311,19 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             entry["count"] += 1
 
         unmarked_trainers = sorted(trainer_unmarked_map.values(), key=lambda x: x["count"], reverse=True)
+        trainer_ids = [int(t["key"]) for t in unmarked_trainers if t["key"].isdigit()]
+
+        nudged_ids = set()
+        if trainer_ids:
+            nudged_ids = set(
+                WhatsAppLog.objects.filter(
+                    event_code="UNMARKED_ATTENDANCE_NUDGE",
+                    sent_at__date=today,
+                    target_user_id__in=trainer_ids,
+                ).values_list("target_user_id", flat=True)
+            )
+        for t in unmarked_trainers:
+            t["nudged_today"] = t["key"].isdigit() and int(t["key"]) in nudged_ids
 
         return {
             "is_full_view": is_full_view,
@@ -836,5 +850,19 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                         "url": emp_url,
                         "accent": "#111111",
                     })
+
+        wa_url = _safe_url("whatsapp:hub")
+        if wa_url:
+            today_local = timezone.localdate()
+            wa_qs = WhatsAppLog.objects.filter(sent_at__date=today_local)
+            if not is_manager:
+                wa_qs = wa_qs.filter(sent_by=user)
+            cards.append({
+                "title": "WhatsApp Center",
+                "desc": "Send fee reminders, attendance alerts, manage templates, and view audit logs.",
+                "stat": f"{wa_qs.count()} Sent Today",
+                "url": wa_url,
+                "accent": "#16a34a",
+            })
 
         return [c for c in cards if c["url"]]

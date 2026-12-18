@@ -114,6 +114,31 @@
   }
   .trainer-pill:hover { background: #dc2626; color: #fff; }
 
+  .trainer-pill-group {
+    display: inline-flex;
+    align-items: stretch;
+    border-radius: 999px;
+    overflow: hidden;
+    border: 1px solid #fca5a5;
+  }
+  .trainer-pill-group .trainer-pill {
+    border: none;
+    border-radius: 0;
+  }
+  .trainer-wa-btn {
+    border: none;
+    border-left: 1px solid #86efac;
+    background: #16a34a;
+    color: #fff;
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 4px 9px;
+    cursor: pointer;
+    transition: background 0.12s ease;
+  }
+  .trainer-wa-btn:hover { background: #15803d; }
+  .trainer-wa-btn.is-nudged { background: #065f46; }
+
   .calm-ok {
     background: #ecfdf5;
     color: #065f46;
@@ -276,9 +301,26 @@
             {% if att_summary.is_full_view %}
               <div class="pill-wrap">
                 {% for t in att_summary.unmarked_trainers %}
-                  <a href="{{ urls.reports_attendance }}?trainer={{ t.key }}&only_unmarked=1#trainer-students" class="trainer-pill">
-                    {{ t.name }} ({{ t.count }})
-                  </a>
+                  {% if t.key != "unassigned" %}
+                    <span class="trainer-pill-group">
+                      <a href="{{ urls.reports_attendance }}?trainer={{ t.key }}&only_unmarked=1#trainer-students" class="trainer-pill">
+                        {{ t.name }} ({{ t.count }})
+                      </a>
+                      <button type="button"
+                              class="trainer-wa-btn wa-trigger-btn {% if t.nudged_today %}is-nudged{% endif %}"
+                              title="{% if t.nudged_today %}Already nudged today — click to send again{% else %}Send unmarked attendance reminder to {{ t.name }}{% endif %}"
+                              data-wa-event="UNMARKED_ATTENDANCE_NUDGE"
+                              data-target-user-id="{{ t.key }}"
+                              data-unmarked-count="{{ t.count }}"
+                              data-date="{{ today|date:'d M Y' }}">
+                        {% if t.nudged_today %}WA &#10003;{% else %}WA{% endif %}
+                      </button>
+                    </span>
+                  {% else %}
+                    <a href="{{ urls.reports_attendance }}?trainer={{ t.key }}&only_unmarked=1#trainer-students" class="trainer-pill">
+                      {{ t.name }} ({{ t.count }})
+                    </a>
+                  {% endif %}
                 {% endfor %}
               </div>
             {% else %}
