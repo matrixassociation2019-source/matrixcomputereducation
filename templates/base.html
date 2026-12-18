@@ -49,6 +49,7 @@
         {% if request.user.is_manager %}
         <a href="{% url 'employees:employee_list' %}" class="{% if request.resolver_match.app_name == 'employees' %}active{% endif %}">Employees</a>
         {% endif %}
+        <a href="{% url 'whatsapp:hub' %}" class="{% if request.resolver_match.app_name == 'whatsapp' %}active{% endif %}">WhatsApp</a>
       </div>
     </div>
 
@@ -80,5 +81,11 @@
 
   <script src="{% static 'centers/js/centers.js' %}"></script>
   {% block extra_js %}{% endblock %}
+
+{% if request.user.is_authenticated %}
+  {% include "whatsapp/partials/send_modal.html" %}
+  <script src="{% static 'whatsapp/js/whatsapp_modal.js' %}"></script>
+{% endif %}
+
 </body>
 </html>

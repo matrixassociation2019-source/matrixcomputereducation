@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% block title %}{% if is_edit %}Edit Template: {{ tpl.title }}{% else %}New WhatsApp Template{% endif %}{% endblock %}
+
+{% block extra_css %}
+<style>
+  .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+  .var-chip {
+    background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe;
+    border-radius: 999px; padding: 3px 10px; font-size: 0.78rem; font-weight: 700; cursor: pointer;
+  }
+  .var-chip:hover { background: #1d4ed8; color: #fff; }
+  .role-checkbox-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+  .role-checkbox-grid label {
+    display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px;
+    border: 1px solid #d1d5db; border-radius: 6px; background: #f9fafb; font-size: 0.82rem; font-weight: 600; cursor: pointer;
+  }
+  .live-wa-bubble {
+    background: #dcfce7; border: 1px solid #86efac; border-radius: 10px;
+    padding: 12px 14px; font-size: 0.86rem; white-space: pre-line; color: #111; line-height: 1.45;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="card form-card" style="max-width:840px;">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+    <h2 style="margin:0;">{% if is_edit %}Edit Template &mdash; {{ tpl.title }}{% else %}Create Custom WhatsApp Template{% endif %}</h2>
+    {% if is_edit and has_default %}
+      <form method="post" action="{% url 'whatsapp:template_reset' tpl.pk %}" style="margin:0;">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-outline btn-sm" onclick="return confirm('Restore this template to factory default wording?');">
+          Reset to Default
+        </button>
+      </form>
+    {% endif %}
+  </div>
+
+  <form method="post">
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+      <div class="alert alert-error">{{ form.non_field_errors|striptags }}</div>
+    {% endif %}
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Template Title *</label>
+        {{ form.title }}
+        <div class="field-error">{{ form.title.errors|striptags }}</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Event Code *</label>
+        {{ form.event_code }}
+        <div class="field-error">{{ form.event_code.errors|striptags }}</div>
+      </div>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Meta Billing Category</label>
+        {{ form.category }}
+      </div>
+      <div class="form-group">
+        <label class="form-label">Default Recipient</label>
+        {{ form.default_recipient_type }}
+      </div>
+      <div class="form-group">
+        <label class="form-label">Meta Approved Name (Optional)</label>
+        {{ form.meta_template_name }}
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Message Body *</label>
+      {% if is_edit and tpl.available_variables %}
+        <div class="chip-row">
+          <small style="color:#6b7280; align-self:center;">Click to insert:</small>
+          {% for v in tpl.available_variables %}
+            <button type="button" class="var-chip" data-var="{{ v }}">+ &#123;{{ v }}&#125;</button>
+          {% endfor %}
+        </div>
+      {% endif %}
+      {{ form.body }}
+      <div class="field-error">{{ form.body.errors|striptags }}</div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Live WhatsApp Preview (Sample Data)</label>
+      <div id="live-wa-preview" class="live-wa-bubble"></div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Allowed Sender Roles <small style="font-weight:400; color:#6b7280;">(Managers always allowed)</small></label>
+      <div class="role-checkbox-grid">
+        {% for cb in form.allowed_sender_roles %}
+          <label>{{ cb.tag }} {{ cb.choice_label }}</label>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Allowed Recipient Types</label>
+      <div class="role-checkbox-grid">
+        {% for cb in form.allowed_recipient_types %}
+          <label>{{ cb.tag }} {{ cb.choice_label }}</label>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Available Placeholder Chips (comma-separated)</label>
+        {{ form.variables_csv }}
+      </div>
+      <div class="form-group" style="display:flex; align-items:center; padding-top:24px;">
+        <label style="display:inline-flex; align-items:center; gap:6px; font-weight:600; cursor:pointer;">
+          {{ form.is_active }} Template Active
+        </label>
+      </div>
+    </div>
+
+    <div class="action-bar" style="margin-top:16px;">
+      <button type="submit" class="btn btn-primary">Save Template</button>
+      <a href="{% url 'whatsapp:template_list' %}" class="btn btn-outline">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  (function () {
+    const bodyEl = document.getElementById("id_template_body");
+    const previewEl = document.getElementById("live-wa-preview");
+    if (!bodyEl || !previewEl) return;
+
+    const SAMPLES = {
+      student_name: "Aarav Sharma",
+      recipient_name: "Aarav Sharma",
+      employee_name: "Priya Ma'am",
+      amount: "2,500",
+      due_date: "10 Dec 2026",
+      days_overdue: "8",
+      remaining_fee: "5,000",
+      receipt_no: "MCE-2026-0142",
+      payment_mode: "UPI",
+      courses: "Python & Django",
+      center_name: "Dahisar East",
+      joining_date: "01 Dec 2026",
+      counsellor_name: "Neha Ma'am",
+      trainer_name: "Rahul Sir",
+      date: "18 Dec 2026",
+      in_time: "09:22 AM",
+      late_display: "12m",
+      monthly_late_total: "38m",
+      unmarked_count: "4",
+      remarks: "Arrived 15m late",
+      institute_name: "Matrix Computer Education",
+    };
+
+    function updatePreview() {
+      let text = bodyEl.value || "";
+      Object.keys(SAMPLES).forEach((k) => {
+        text = text.replaceAll("{" + k + "}", SAMPLES[k]);
+      });
+      previewEl.textContent = text;
+    }
+
+    document.querySelectorAll(".var-chip").forEach((chip) => {
+      chip.addEventListener("click", function () {
+        const token = "{" + chip.dataset.var + "}";
+        const start = bodyEl.selectionStart || bodyEl.value.length;
+        const end = bodyEl.selectionEnd || bodyEl.value.length;
+        bodyEl.value = bodyEl.value.slice(0, start) + token + bodyEl.value.slice(end);
+        bodyEl.focus();
+        bodyEl.selectionStart = bodyEl.selectionEnd = start + token.length;
+        updatePreview();
+      });
+    });
+
+    bodyEl.addEventListener("input", updatePreview);
+    updatePreview();
+  })();
+</script>
+{% endblock %}

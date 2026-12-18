@@ -1,0 +1,135 @@
+<style>
+  .wa-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(17, 24, 39, 0.58);
+    z-index: 1060;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .wa-backdrop.is-open { display: flex; }
+  .wa-dialog {
+    background: #fff;
+    border-radius: 12px;
+    border-top: 4px solid #16a34a;
+    width: 100%;
+    max-width: 540px;
+    padding: 20px 22px;
+    box-shadow: 0 20px 44px rgba(0, 0, 0, 0.24);
+    max-height: 92vh;
+    overflow-y: auto;
+  }
+  .wa-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid #e5e7eb;
+  }
+  .wa-head h3 { margin: 0; font-size: 1.05rem; color: #111; }
+  .wa-close { background: none; border: none; font-size: 1.4rem; line-height: 1; color: #6b7280; cursor: pointer; }
+  .wa-notice {
+    display: none;
+    padding: 8px 12px;
+    border-radius: 6px;
+    font-size: 0.82rem;
+    margin-bottom: 12px;
+  }
+  .wa-notice.is-info { display: block; background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; }
+  .wa-notice.is-ok   { display: block; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+  .wa-notice.is-err  { display: block; background: #fef2f2; color: #991b1b; border: 1px solid #fca5a5; }
+  .wa-preview-box {
+    background: #f0fdf4;
+    border: 1px solid #bbf7d0;
+    border-radius: 8px;
+    padding: 8px;
+  }
+  .wa-preview-box textarea {
+    background: transparent;
+    border: none;
+    resize: vertical;
+    font-size: 0.86rem;
+    line-height: 1.45;
+  }
+  .btn-wa {
+    background: #16a34a;
+    color: #fff;
+    border: 1px solid #15803d;
+  }
+  .btn-wa:hover { background: #15803d; color: #fff; }
+</style>
+
+<div id="wa-send-modal"
+     class="wa-backdrop"
+     aria-hidden="true"
+     data-prepare-url="{% url 'whatsapp:api_prepare' %}"
+     data-send-url="{% url 'whatsapp:api_send' %}">
+  <div class="wa-dialog" role="dialog" aria-modal="true" aria-labelledby="wa-modal-title">
+    <div class="wa-head">
+      <div>
+        <h3 id="wa-modal-title">Send WhatsApp Message</h3>
+        <small id="wa-provider-badge" style="color:#4b5563;">Loading...</small>
+      </div>
+      <button type="button" class="wa-close" id="wa-close-btn" aria-label="Close">&times;</button>
+    </div>
+
+    <div id="wa-last-sent-bar" class="wa-notice"></div>
+    <div id="wa-status-bar" class="wa-notice"></div>
+
+    <form id="wa-send-form">
+      {% csrf_token %}
+      <input type="hidden" name="reference_key" id="wa-ref-input">
+      <input type="hidden" name="student_id" id="wa-student-input">
+      <input type="hidden" name="target_user_id" id="wa-target-user-input">
+      <input type="hidden" name="recipient_type" id="wa-rtype-input">
+      <input type="hidden" name="recipient_name" id="wa-rname-input">
+      <input type="hidden" name="extra_context" id="wa-extra-input" value="{}">
+
+      <div class="form-group">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <label class="form-label" for="wa-template-select">Message Template</label>
+          <a id="wa-edit-tpl-link" href="#" style="display:none; font-size:0.78rem; font-weight:700; color:#1d4ed8;">
+            Edit Master Template &rarr;
+          </a>
+        </div>
+        <select name="template_id" id="wa-template-select" class="form-control" required></select>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="wa-recipient-select">Recipient</label>
+          <select id="wa-recipient-select" class="form-control"></select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="wa-phone-input">WhatsApp Mobile</label>
+          <input type="text" name="recipient_phone" id="wa-phone-input" class="form-control" placeholder="10-digit or 91XXXXXXXXXX" required>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="wa-message-input">
+          Message Preview
+          <small id="wa-lock-hint" style="font-weight:400; color:#6b7280;"></small>
+        </label>
+        <div class="wa-preview-box">
+          <textarea name="message" id="wa-message-input" class="form-control" rows="6" required></textarea>
+        </div>
+      </div>
+
+      <div id="wa-fallback-link-wrap" style="display:none; margin-bottom:12px;">
+        <a id="wa-fallback-link" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-wa btn-sm">
+          Open Pre-Filled WhatsApp Chat &rarr;
+        </a>
+      </div>
+
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:12px;">
+        <button type="button" id="wa-cancel-btn" class="btn btn-outline btn-sm">Close</button>
+        <button type="submit" id="wa-submit-btn" class="btn btn-wa btn-sm">Send via WhatsApp</button>
+      </div>
+    </form>
+  </div>
+</div>

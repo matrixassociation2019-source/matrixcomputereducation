@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Overdue Fee Installments (Manager){% endblock %}
+{% block title %}Overdue Fee Installments{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -14,9 +14,13 @@
 <div class="page-header">
   <div>
     <h1 class="page-title">Overdue &amp; Upcoming Fee Installments</h1>
-    <p class="page-subtitle">As of <strong>{{ today|date:"d M Y" }}</strong> &bull; Manager-only receivables follow-up register.</p>
+    <p class="page-subtitle">
+      As of <strong>{{ today|date:"d M Y" }}</strong> &bull;
+      {% if is_manager %}Full institute receivables follow-up register.{% else %}Your assigned students' receivables follow-up register.{% endif %}
+    </p>
   </div>
   <div class="action-bar">
+    <a href="{% url 'reports:hub' %}" class="btn btn-outline">&larr; Reports Hub</a>
     <a href="{% url 'reports:finance' %}" class="btn btn-outline">Financial Summary</a>
     <a href="?scope={{ scope }}&aging={{ aging }}&counsellor={{ selected_counsellor }}&q={{ q|urlencode }}&export=csv"
        class="btn btn-primary">
@@ -31,7 +35,6 @@
      class="btn btn-sm {% if scope == 'overdue' %}btn-primary{% else %}btn-outline{% endif %}">
     Overdue Only
   </a>
-  <a href="{% url 'reports:hub' %}" class="btn btn-outline">&larr; Reports Hub</a>
   <a href="?scope=upcoming&counsellor={{ selected_counsellor }}&q={{ q|urlencode }}"
      class="btn btn-sm {% if scope == 'upcoming' %}btn-dark{% else %}btn-outline{% endif %}">
     Upcoming (Next 7 Days)
@@ -77,14 +80,16 @@
     </select>
   {% endif %}
 
-  <select name="counsellor" class="form-control">
-    <option value="">All Counsellors</option>
-    {% for u in counsellors %}
-      <option value="{{ u.pk }}" {% if selected_counsellor == u.pk|stringformat:"s" %}selected{% endif %}>
-        {{ u.get_full_name|default:u.username }}
-      </option>
-    {% endfor %}
-  </select>
+  {% if is_manager %}
+    <select name="counsellor" class="form-control">
+      <option value="">All Counsellors</option>
+      {% for u in counsellors %}
+        <option value="{{ u.pk }}" {% if selected_counsellor == u.pk|stringformat:"s" %}selected{% endif %}>
+          {{ u.get_full_name|default:u.username }}
+        </option>
+      {% endfor %}
+    </select>
+  {% endif %}
 
   <button type="submit" class="btn btn-dark">Filter</button>
   <a href="{% url 'reports:overdue' %}" class="btn btn-outline">Reset</a>
@@ -131,10 +136,21 @@
           <td><strong style="color:#d32017;">&#8377;{{ r.schedule.amount|floatformat:2 }}</strong></td>
           <td>&#8377;{{ r.remaining_fee|floatformat:2 }}</td>
           <td>
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
               <a href="{% url 'students:student_detail' r.student.pk %}" class="btn btn-primary btn-sm">Collect Payment</a>
-              {# WhatsApp Reminder action hook plugs in here next #}
+              <button type="button"
+                      class="btn btn-wa btn-sm wa-trigger-btn"
+                      data-wa-event="FEE_OVERDUE"
+                      data-schedule-id="{{ r.schedule.pk }}"
+                      data-student-id="{{ r.student.pk }}">
+                WhatsApp Remind
+              </button>
             </div>
+            {% if r.last_wa_sent_at %}
+              <small style="display:block; margin-top:4px; color:#065f46; font-weight:600;">
+                Sent {{ r.last_wa_sent_at|timesince }} ago{% if r.last_wa_sent_by %} by {{ r.last_wa_sent_by }}{% endif %}
+              </small>
+            {% endif %}
           </td>
         </tr>
       {% empty %}
@@ -160,7 +176,23 @@
             <td>{{ u.student.mobile_no }}</td>
             <td>{{ u.courses }} &bull; {{ u.counsellor }}</td>
             <td><strong style="color:#d32017;">&#8377;{{ u.remaining_fee|floatformat:2 }}</strong></td>
-            <td><a href="{% url 'students:student_detail' u.student.pk %}" class="btn btn-outline btn-sm">Set Schedule / Collect</a></td>
+            <td>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                <a href="{% url 'students:student_detail' u.student.pk %}" class="btn btn-outline btn-sm">Set Schedule / Collect</a>
+                <button type="button"
+                        class="btn btn-wa btn-sm wa-trigger-btn"
+                        data-wa-event="FEE_OVERDUE"
+                        data-student-id="{{ u.student.pk }}"
+                        data-amount="{{ u.remaining_fee|floatformat:0 }}">
+                  WhatsApp Remind
+                </button>
+              </div>
+              {% if u.last_wa_sent_at %}
+                <small style="display:block; margin-top:4px; color:#065f46; font-weight:600;">
+                  Sent {{ u.last_wa_sent_at|timesince }} ago{% if u.last_wa_sent_by %} by {{ u.last_wa_sent_by }}{% endif %}
+                </small>
+              {% endif %}
+            </td>
           </tr>
         {% endfor %}
       </tbody>

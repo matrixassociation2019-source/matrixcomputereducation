@@ -1,6 +1,7 @@
 from collections import OrderedDict
 from datetime import datetime, timedelta
 from decimal import Decimal
+
 from django.db.models import Q, Sum
 from django.shortcuts import render
 from django.utils import timezone
@@ -10,6 +11,7 @@ from accounts.mixins import RoleRequiredMixin
 from accounts.models import RoleChoices, User
 from exams.models import StudentExam
 from students.models import Installment, InstallmentSchedule, Student
+from whatsapp.models import WhatsAppLog
 
 from ..utils import (
     build_csv_response,
@@ -47,7 +49,11 @@ class FinancialSummaryView(RoleRequiredMixin, View):
                 preset = "month"
 
         payment_mode = request.GET.get("mode") or ""
-        counsellor_id = (request.GET.get("counsellor") or "") if is_manager else str(user.pk)
+        raw_counsellor = (request.GET.get("counsellor") or "").strip()
+        if is_manager:
+            counsellor_id = raw_counsellor if raw_counsellor.isdigit() else ""
+        else:
+            counsellor_id = str(user.pk)
 
         meta = get_installment_meta(Installment)
         date_field = meta["date_field"]
@@ -68,24 +74,28 @@ class FinancialSummaryView(RoleRequiredMixin, View):
         if payment_mode and mode_field:
             inst_qs = inst_qs.filter(**{mode_field: payment_mode})
         if counsellor_id:
-            inst_qs = inst_qs.filter(student__counsellor_id=counsellor_id)
+            inst_qs = inst_qs.filter(student__counsellor_id=int(counsellor_id))
 
         # 2. Separate ₹250 Exam Fees Collected by Trainers
-        exam_qs = StudentExam.objects.filter(
-            exam_fee_status=StudentExam.FeeStatus.COLLECTED_BY_TRAINER,
-            fee_collected_date__gte=start_date,
-            fee_collected_date__lte=end_date,
-        ).exclude(status=StudentExam.Status.CANCELLED).select_related(
-            "student_course__student",
-            "student_course__student__counsellor",
-            "student_course__course",
-            "exam_type",
-            "fee_collected_by",
+        exam_qs = (
+            StudentExam.objects.filter(
+                exam_fee_status=StudentExam.FeeStatus.COLLECTED_BY_TRAINER,
+                fee_collected_date__gte=start_date,
+                fee_collected_date__lte=end_date,
+            )
+            .exclude(status=StudentExam.Status.CANCELLED)
+            .select_related(
+                "student_course__student",
+                "student_course__student__counsellor",
+                "student_course__course",
+                "exam_type",
+                "fee_collected_by",
+            )
         )
         if payment_mode:
             exam_qs = exam_qs.filter(exam_fee_mode=payment_mode)
         if counsellor_id:
-            exam_qs = exam_qs.filter(student_course__student__counsellor_id=counsellor_id)
+            exam_qs = exam_qs.filter(student_course__student__counsellor_id=int(counsellor_id))
 
         # 3. Unified Ledger + Breakdowns + Chart Series
         ledger = []
@@ -208,17 +218,17 @@ class FinancialSummaryView(RoleRequiredMixin, View):
                 rows=csv_rows,
             )
 
-        # 5. Overall Pending Receivables (Scoped)
-        active_students = Student.objects.filter(status="ACTIVE")
+        # 5. Overall Pending Receivables (Scoped & Prefetched)
+        active_students = Student.objects.filter(status="ACTIVE").prefetch_related("installments")
         if counsellor_id:
-            active_students = active_students.filter(counsellor_id=counsellor_id)
+            active_students = active_students.filter(counsellor_id=int(counsellor_id))
         pending_main_due = sum((s.remaining_fee for s in active_students if s.remaining_fee > 0), Decimal("0.00"))
 
         pending_exam_qs = StudentExam.objects.filter(
             exam_fee_status=StudentExam.FeeStatus.PENDING
         ).exclude(status=StudentExam.Status.CANCELLED)
         if counsellor_id:
-            pending_exam_qs = pending_exam_qs.filter(student_course__student__counsellor_id=counsellor_id)
+            pending_exam_qs = pending_exam_qs.filter(student_course__student__counsellor_id=int(counsellor_id))
         pending_exam_due = pending_exam_qs.aggregate(total=Sum("exam_fee"))["total"] or Decimal("0.00")
 
         sorted_modes = sorted(mode_map.values(), key=lambda x: x["total"], reverse=True)
@@ -246,9 +256,15 @@ class FinancialSummaryView(RoleRequiredMixin, View):
                 "end_date": end_date,
                 "selected_mode": payment_mode,
                 "selected_counsellor": counsellor_id if is_manager else "",
-                "counsellors": User.objects.filter(
-                    groups__name__in=[RoleChoices.COUNSELLOR, RoleChoices.MANAGER], is_active=True
-                ).distinct().order_by("first_name", "username") if is_manager else [],
+                "counsellors": (
+                    User.objects.filter(
+                        groups__name__in=[RoleChoices.COUNSELLOR, RoleChoices.MANAGER], is_active=True
+                    )
+                    .distinct()
+                    .order_by("first_name", "username")
+                    if is_manager
+                    else []
+                ),
                 "payment_modes": StudentExam.PaymentMode.choices,
                 "kpis": {
                     "main_total": main_total,
@@ -269,7 +285,7 @@ class FinancialSummaryView(RoleRequiredMixin, View):
 
 class OverdueFeeReportView(RoleRequiredMixin, View):
     """
-    Overdue & Upcoming Fee Installments Report.
+    Overdue & Upcoming Fee Installments Report with WhatsApp Reminder tracking.
     - Manager: Full institute records + Counsellor filter.
     - Counsellor: Strictly own assigned students only.
     """
@@ -283,19 +299,23 @@ class OverdueFeeReportView(RoleRequiredMixin, View):
 
         scope = request.GET.get("scope") or "overdue"  # overdue | upcoming | all_unpaid
         aging = request.GET.get("aging") or ""         # 1_7 | 8_30 | 30_plus
-        counsellor_id = (request.GET.get("counsellor") or "") if is_manager else str(user.pk)
+        raw_counsellor = (request.GET.get("counsellor") or "").strip()
+        if is_manager:
+            counsellor_id = raw_counsellor if raw_counsellor.isdigit() else ""
+        else:
+            counsellor_id = str(user.pk)
         q = (request.GET.get("q") or "").strip()
 
         schedules_qs = (
             InstallmentSchedule.objects.exclude(status__in=["PAID", "CANCELLED"])
             .filter(student__status="ACTIVE")
             .select_related("student", "student__counsellor")
-            .prefetch_related("student__enrollments__course")
+            .prefetch_related("student__enrollments__course", "student__installments")
             .order_by("due_date", "schedule_no")
         )
 
         if counsellor_id:
-            schedules_qs = schedules_qs.filter(student__counsellor_id=counsellor_id)
+            schedules_qs = schedules_qs.filter(student__counsellor_id=int(counsellor_id))
         if q:
             schedules_qs = schedules_qs.filter(
                 Q(student__name__icontains=q) | Q(student__mobile_no__icontains=q)
@@ -312,7 +332,7 @@ class OverdueFeeReportView(RoleRequiredMixin, View):
         unique_students = set()
 
         for sch in schedules_qs:
-            days_overdue = max((today - sch.due_date).days, 0) if sch.is_overdue else 0
+            days_overdue = max((today - sch.due_date).days, 0) if (sch.due_date and sch.is_overdue) else 0
 
             if sch.is_overdue:
                 if days_overdue <= 7:
@@ -323,7 +343,7 @@ class OverdueFeeReportView(RoleRequiredMixin, View):
                     bucket_key, bucket_label, bucket_color = "30_plus", "30+ Days", "red"
                 bucket_counts[bucket_key] += 1
             else:
-                days_left = (sch.due_date - today).days
+                days_left = (sch.due_date - today).days if sch.due_date else 0
                 bucket_key = "upcoming"
                 bucket_label = "Due Today" if days_left == 0 else f"In {days_left}d"
                 bucket_color = "green"
@@ -342,6 +362,8 @@ class OverdueFeeReportView(RoleRequiredMixin, View):
                 "bucket_label": bucket_label,
                 "bucket_color": bucket_color,
                 "remaining_fee": student.remaining_fee,
+                "last_wa_sent_at": None,
+                "last_wa_sent_by": "",
             })
             total_due_amount += sch.amount or Decimal("0.00")
             unique_students.add(student.pk)
@@ -355,12 +377,16 @@ class OverdueFeeReportView(RoleRequiredMixin, View):
                     r["courses"],
                     r["counsellor"],
                     r["schedule"].schedule_no,
-                    r["schedule"].due_date.strftime("%Y-%m-%d"),
+                    r["schedule"].due_date.strftime("%Y-%m-%d") if r["schedule"].due_date else "",
                     r["days_overdue"],
                     r["bucket_label"],
                     f"{r['schedule'].amount:.2f}",
                     f"{r['remaining_fee']:.2f}",
-                    r["schedule"].get_status_display() if hasattr(r["schedule"], "get_status_display") else r["schedule"].status,
+                    (
+                        r["schedule"].get_status_display()
+                        if hasattr(r["schedule"], "get_status_display")
+                        else r["schedule"].status
+                    ),
                     r["schedule"].remarks,
                 ]
                 for r in rows
@@ -383,10 +409,12 @@ class OverdueFeeReportView(RoleRequiredMixin, View):
             Student.objects.filter(status="ACTIVE")
             .exclude(pk__in=scheduled_ids)
             .select_related("counsellor")
-            .prefetch_related("enrollments__course")
+            .prefetch_related("enrollments__course", "installments")
         )
         if counsellor_id:
-            unscheduled_qs = unscheduled_qs.filter(counsellor_id=counsellor_id)
+            unscheduled_qs = unscheduled_qs.filter(counsellor_id=int(counsellor_id))
+        if q:
+            unscheduled_qs = unscheduled_qs.filter(Q(name__icontains=q) | Q(mobile_no__icontains=q))
 
         unscheduled_dues = [
             {
@@ -394,10 +422,42 @@ class OverdueFeeReportView(RoleRequiredMixin, View):
                 "counsellor": get_counsellor_label(s),
                 "courses": get_student_courses_label(s),
                 "remaining_fee": s.remaining_fee,
+                "last_wa_sent_at": None,
+                "last_wa_sent_by": "",
             }
             for s in unscheduled_qs
             if s.remaining_fee > 0
         ]
+
+        # Single-query WhatsApp anti-spam lookup for both scheduled & unscheduled dues
+        ref_keys = [f"schedule:{r['schedule'].pk}" for r in rows] + [
+            f"student:{u['student'].pk}" for u in unscheduled_dues
+        ]
+        if ref_keys:
+            wa_last_map = {}
+            wa_logs = (
+                WhatsAppLog.objects.filter(reference_key__in=ref_keys)
+                .select_related("sent_by")
+                .order_by("-sent_at")
+            )
+            for log in wa_logs:
+                if log.reference_key not in wa_last_map:
+                    sender = (
+                        (log.sent_by.get_full_name() or log.sent_by.username)
+                        if log.sent_by
+                        else "Auto"
+                    )
+                    wa_last_map[log.reference_key] = (log.sent_at, sender)
+
+            for r in rows:
+                hit = wa_last_map.get(f"schedule:{r['schedule'].pk}")
+                if hit:
+                    r["last_wa_sent_at"], r["last_wa_sent_by"] = hit
+
+            for u in unscheduled_dues:
+                hit = wa_last_map.get(f"student:{u['student'].pk}")
+                if hit:
+                    u["last_wa_sent_at"], u["last_wa_sent_by"] = hit
 
         return render(
             request,
@@ -409,9 +469,15 @@ class OverdueFeeReportView(RoleRequiredMixin, View):
                 "aging": aging,
                 "selected_counsellor": counsellor_id if is_manager else "",
                 "q": q,
-                "counsellors": User.objects.filter(
-                    groups__name__in=[RoleChoices.COUNSELLOR, RoleChoices.MANAGER], is_active=True
-                ).distinct().order_by("first_name", "username") if is_manager else [],
+                "counsellors": (
+                    User.objects.filter(
+                        groups__name__in=[RoleChoices.COUNSELLOR, RoleChoices.MANAGER], is_active=True
+                    )
+                    .distinct()
+                    .order_by("first_name", "username")
+                    if is_manager
+                    else []
+                ),
                 "rows": rows,
                 "summary": {
                     "installment_count": len(rows),

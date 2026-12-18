@@ -34,6 +34,7 @@ urlpatterns = [
     path("certificates/", include("certificates.urls")),
     path("reports/", include("reports.urls")),
     path("employees/", include("employees.urls")),
+    path("whatsapp/", include("whatsapp.urls")),
 
 ]
 

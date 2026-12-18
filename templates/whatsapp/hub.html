@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}WhatsApp Center &amp; Audit Logs{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">
+      WhatsApp Service &amp; Audit Log
+      <span class="badge {% if provider == 'meta_cloud_api' %}badge-active{% else %}badge-global{% endif %}">
+        {% if provider == 'meta_cloud_api' %}Meta Cloud API{% else %}Free wa.me Mode{% endif %}
+      </span>
+    </h1>
+    <p class="page-subtitle">Track every fee reminder, attendance alert, and staff notification sent across the institute.</p>
+  </div>
+  <div class="action-bar">
+    <button type="button" class="btn btn-wa wa-trigger-btn" data-wa-event="GENERAL_NOTICE">+ Quick Send</button>
+    {% if is_manager %}
+      <a href="{% url 'whatsapp:template_list' %}" class="btn btn-dark">Manage Templates (Manager)</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card-grid" style="margin-bottom:20px;">
+  <div class="card" style="border-top:4px solid #16a34a;">
+    <small style="color:#4b5563;">Sent Today</small>
+    <h2 style="margin-top:4px; color:#065f46;">{{ kpis.today }}</h2>
+  </div>
+  <div class="card" style="border-top:4px solid #2563eb;">
+    <small style="color:#4b5563;">Total Logged</small>
+    <h2 style="margin-top:4px;">{{ kpis.total }}</h2>
+  </div>
+  <div class="card" style="border-top:4px solid #dc2626;">
+    <small style="color:#4b5563;">Failed Deliveries</small>
+    <h2 style="margin-top:4px; color:#dc2626;">{{ kpis.failed }}</h2>
+  </div>
+  <div class="card" style="border-top:4px solid #111111;">
+    <small style="color:#4b5563;">Active Templates</small>
+    <h2 style="margin-top:4px;">{{ kpis.active_templates }}</h2>
+  </div>
+</div>
+
+<form method="get" class="filter-bar" style="align-items:flex-end;">
+  <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Search recipient, phone, message...">
+  <select name="event" class="form-control">
+    <option value="">All Events</option>
+    {% for t in templates %}
+      <option value="{{ t.event_code }}" {% if selected_event == t.event_code %}selected{% endif %}>{{ t.title }}</option>
+    {% endfor %}
+  </select>
+  <select name="status" class="form-control">
+    <option value="">All Statuses</option>
+    <option value="OPENED_WAME" {% if selected_status == 'OPENED_WAME' %}selected{% endif %}>Opened (wa.me)</option>
+    <option value="SENT" {% if selected_status == 'SENT' %}selected{% endif %}>Sent (Cloud API)</option>
+    <option value="FAILED" {% if selected_status == 'FAILED' %}selected{% endif %}>Failed</option>
+  </select>
+  <button type="submit" class="btn btn-dark">Filter</button>
+  <a href="{% url 'whatsapp:hub' %}" class="btn btn-outline">Reset</a>
+</form>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Time</th>
+        <th>Event &amp; Recipient</th>
+        <th>Message</th>
+        <th>Sent By</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for log in logs %}
+        <tr>
+          <td style="white-space:nowrap; font-size:0.82rem;">
+            {{ log.sent_at|date:"d M Y" }}<br>
+            <small style="color:#6b7280;">{{ log.sent_at|time:"h:i A" }}</small>
+          </td>
+          <td style="font-size:0.84rem;">
+            <span class="badge badge-cat">{{ log.event_code }}</span><br>
+            <strong>{{ log.recipient_name }}</strong>
+            <small style="color:#6b7280;">({{ log.get_recipient_type_display }})</small><br>
+            <small style="color:#4b5563;">+{{ log.recipient_phone }}</small>
+          </td>
+          <td style="max-width:380px; font-size:0.82rem; white-space:pre-line; color:#374151;">
+            {{ log.rendered_message|truncatechars:220 }}
+            {% if log.error_message %}
+              <div style="color:#dc2626; margin-top:4px;"><strong>Error:</strong> {{ log.error_message }}</div>
+            {% endif %}
+          </td>
+          <td style="font-size:0.84rem;">{{ log.sent_by.get_full_name|default:log.sent_by.username|default:"Auto" }}</td>
+          <td>
+            <span class="badge {% if log.status == 'FAILED' %}badge-inactive{% else %}badge-active{% endif %}">
+              {{ log.get_status_display }}
+            </span>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5">No WhatsApp messages logged yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

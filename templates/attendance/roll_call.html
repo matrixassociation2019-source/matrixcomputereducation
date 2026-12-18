@@ -93,6 +93,7 @@
           <th>Course / Batch</th>
           <th>Status</th>
           <th>Remarks</th>
+          <th>WhatsApp</th>
         </tr>
       </thead>
       <tbody>
@@ -133,24 +134,59 @@
             <td>
               <input type="text" name="remarks_{{ row.sc.pk }}" value="{{ row.remarks }}" class="form-control" placeholder="Optional note..." style="padding:6px 10px; font-size:0.82rem;">
             </td>
+
+            <td>
+              <button type="button"
+                      class="btn btn-wa btn-sm wa-trigger-btn rc-wa-btn"
+                      data-sc-id="{{ row.sc.pk }}"
+                      data-wa-event="{% if row.status == 'LATE' %}STUDENT_LATE{% else %}STUDENT_ABSENT{% endif %}"
+                      data-student-id="{{ row.sc.student.pk }}"
+                      data-date="{{ selected_date|date:'d M Y' }}"
+                      data-courses="{{ row.sc.course.name }}{% if row.sc.batch %} ({{ row.sc.batch.name }}){% endif %}"
+                      data-center-name="{{ row.sc.center.name|default:'' }}"
+                      data-remarks="{{ row.remarks }}">
+                {% if row.status == 'LATE' %}Late Alert{% elif row.status == 'ABSENT' %}Absent Alert{% else %}WhatsApp{% endif %}
+              </button>
+            </td>
           </tr>
         {% empty %}
           <tr>
-            <td colspan="4">No active students found for this filter. Try switching to "All Batches (Cover Mode)".</td>
+            <td colspan="5">No active students found for this filter. Try switching to "All Batches (Cover Mode)".</td>
           </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
-
-<!--  {% if rows %}-->
-<!--    <div style="display:flex; justify-content:flex-end; margin-top:14px;">-->
-<!--      <button type="submit" class="btn btn-primary">Save Attendance</button>-->
-<!--    </div>-->
-<!--  {% endif %}-->
 </form>
 {% endblock %}
 
 {% block extra_js %}
   <script src="{% static 'attendance/js/attendance.js' %}"></script>
+  <script>
+    (function () {
+      document.addEventListener("change", function (e) {
+        if (!e.target.name || !e.target.name.startsWith("status_")) return;
+        const scId = e.target.name.replace("status_", "");
+        const btn = document.querySelector(`.rc-wa-btn[data-sc-id="${scId}"]`);
+        if (!btn) return;
+        if (e.target.value === "LATE") {
+          btn.dataset.waEvent = "STUDENT_LATE";
+          btn.textContent = "Late Alert";
+        } else if (e.target.value === "ABSENT") {
+          btn.dataset.waEvent = "STUDENT_ABSENT";
+          btn.textContent = "Absent Alert";
+        } else {
+          btn.dataset.waEvent = "STUDENT_ABSENT";
+          btn.textContent = "WhatsApp";
+        }
+      });
+
+      document.addEventListener("input", function (e) {
+        if (!e.target.name || !e.target.name.startsWith("remarks_")) return;
+        const scId = e.target.name.replace("remarks_", "");
+        const btn = document.querySelector(`.rc-wa-btn[data-sc-id="${scId}"]`);
+        if (btn) btn.dataset.remarks = e.target.value.trim();
+      });
+    })();
+  </script>
 {% endblock %}

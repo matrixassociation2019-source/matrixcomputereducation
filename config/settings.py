@@ -53,7 +53,8 @@ INSTALLED_APPS = [
     "certificates",
     "reports",
     "dashboard",
-    "employees"
+    "employees",
+    "whatsapp"
 ]
 
 MIDDLEWARE = [
@@ -155,3 +156,13 @@ LOGOUT_REDIRECT_URL = "accounts:login"
 SESSION_COOKIE_AGE = 28800  # 8 hours shift duration
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 SESSION_SAVE_EVERY_REQUEST = True
+
+
+WHATSAPP_PROVIDER = os.getenv("WHATSAPP_PROVIDER", "wa_me")  # "wa_me" or "meta_cloud_api"
+WHATSAPP_COUNTRY_CODE = os.getenv("WHATSAPP_COUNTRY_CODE", "91")
+WHATSAPP_INSTITUTE_NAME = os.getenv("WHATSAPP_INSTITUTE_NAME", "Matrix Computer Education")
+WHATSAPP_AUTO_SEND_STAFF_LATE = os.getenv("WHATSAPP_AUTO_SEND_STAFF_LATE", "False").lower() == "true"
+
+WHATSAPP_META_PHONE_NUMBER_ID = os.getenv("WHATSAPP_META_PHONE_NUMBER_ID", "")
+WHATSAPP_META_ACCESS_TOKEN = os.getenv("WHATSAPP_META_ACCESS_TOKEN", "")
+WHATSAPP_META_API_VERSION = os.getenv("WHATSAPP_META_API_VERSION", "v21.0")

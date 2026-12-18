@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}WhatsApp Template Studio (Manager){% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">WhatsApp Template Studio</h1>
+    <p class="page-subtitle">Manager-only customization of all institute message wording, sender roles, and recipients.</p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'whatsapp:hub' %}" class="btn btn-outline">&larr; Audit Log</a>
+    <a href="{% url 'whatsapp:template_create' %}" class="btn btn-primary">+ New Custom Template</a>
+  </div>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Template &amp; Event</th>
+        <th>Allowed Senders</th>
+        <th>Default Recipient</th>
+        <th>Message Preview</th>
+        <th>Status</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for tpl in templates %}
+        <tr>
+          <td>
+            <strong>{{ tpl.title }}</strong><br>
+            <span class="badge badge-global">{{ tpl.event_code }}</span>
+            <span class="badge badge-center">{{ tpl.get_category_display }}</span>
+          </td>
+          <td>
+            <div style="display:flex; gap:4px; flex-wrap:wrap;">
+              {% for r in tpl.allowed_sender_roles %}
+                <span class="badge badge-cat">{{ r }}</span>
+              {% empty %}
+                <span class="badge badge-global">All Staff</span>
+              {% endfor %}
+            </div>
+          </td>
+          <td style="font-size:0.84rem;">{{ tpl.get_default_recipient_type_display }}</td>
+          <td style="max-width:340px; font-size:0.81rem; color:#374151; white-space:pre-line;">
+            {{ tpl.body|truncatechars:150 }}
+          </td>
+          <td>
+            {% if tpl.is_active %}
+              <span class="badge badge-active">Active</span>
+            {% else %}
+              <span class="badge badge-inactive">Paused</span>
+            {% endif %}
+          </td>
+          <td>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <a href="{% url 'whatsapp:template_edit' tpl.pk %}" class="btn btn-dark btn-sm">Edit</a>
+              <form method="post" action="{% url 'whatsapp:template_toggle' tpl.pk %}" style="margin:0;">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-outline btn-sm">
+                  {% if tpl.is_active %}Pause{% else %}Activate{% endif %}
+                </button>
+              </form>
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

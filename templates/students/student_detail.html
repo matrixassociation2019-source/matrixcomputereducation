@@ -11,33 +11,54 @@
     <div>
       <span class="badge badge-global">{{ student.short_id }}</span>
       <h1 class="page-title">{{ student.name }}</h1>
-      <p class="page-subtitle">{{ student.mobile_no }} • Joined {{ student.joining_date|date:"d M Y" }} • Counsellor: {{ student.counsellor.username|default:"—" }}</p>
+      <p class="page-subtitle">{{ student.mobile_no }} &bull; Joined {{ student.joining_date|date:"d M Y" }} &bull; Counsellor: {{ student.counsellor.username|default:"—" }}</p>
     </div>
   </div>
   <div class="action-bar">
-  {% if request.user.is_manager %}
-  <a href="{% url 'students:student_update' student.pk %}" class="btn btn-primary">Edit Admission</a>
-{% elif request.user.is_counsellor or request.user.is_trainer %}
-  <a href="{% url 'students:student_profile_update' student.pk %}" class="btn btn-primary">Edit Profile</a>
-{% endif %}
-  <a href="{% url 'students:student_list' %}" class="btn btn-outline">← All Students</a>
-</div>
+    <button type="button"
+            class="btn btn-wa wa-trigger-btn"
+            data-wa-event="ADMISSION_WELCOME"
+            data-student-id="{{ student.pk }}">
+      WhatsApp Student / Parent
+    </button>
+    {% if request.user.is_manager %}
+      <a href="{% url 'students:student_update' student.pk %}" class="btn btn-primary">Edit Admission</a>
+    {% elif request.user.is_counsellor or request.user.is_trainer %}
+      <a href="{% url 'students:student_profile_update' student.pk %}" class="btn btn-primary">Edit Profile</a>
+    {% endif %}
+    <a href="{% url 'students:student_list' %}" class="btn btn-outline">&larr; All Students</a>
+  </div>
 </div>
 
 <!-- Fee Summary Cards -->
 <div class="card-grid" style="margin-bottom:22px;">
   <div class="card">
     <small style="color:#4b5563;">Final Course Fee (Locked)</small>
-    <h2 style="margin-top:4px;">₹{{ student.final_fee }}</h2>
-    <small style="color:#4b5563;">Official: ₹{{ student.official_fee }} | Disc: {{ student.discount_percent }}% + ₹{{ student.discount_cash }}</small>
+    <h2 style="margin-top:4px;">&#8377;{{ student.final_fee }}</h2>
+    <small style="color:#4b5563;">Official: &#8377;{{ student.official_fee }} | Disc: {{ student.discount_percent }}% + &#8377;{{ student.discount_cash }}</small>
   </div>
   <div class="card">
     <small style="color:#4b5563;">Total Paid</small>
-    <h2 style="margin-top:4px; color:#065f46;">₹{{ student.paid_fee }}</h2>
+    <h2 style="margin-top:4px; color:#065f46;">&#8377;{{ student.paid_fee }}</h2>
   </div>
   <div class="card">
-    <small style="color:#4b5563;">Remaining Balance</small>
-    <h2 style="margin-top:4px; color:#d32017;">₹{{ student.remaining_fee }}</h2>
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+      <div>
+        <small style="color:#4b5563;">Remaining Balance</small>
+        <h2 style="margin-top:4px; color:#d32017;">&#8377;{{ student.remaining_fee }}</h2>
+      </div>
+      {% if student.remaining_fee > 0 %}
+        {% if request.user.is_manager or request.user.is_counsellor %}
+          <button type="button"
+                  class="btn btn-wa btn-sm wa-trigger-btn"
+                  data-wa-event="FEE_OVERDUE"
+                  data-student-id="{{ student.pk }}"
+                  data-amount="{{ student.remaining_fee|floatformat:0 }}">
+            Remind
+          </button>
+        {% endif %}
+      {% endif %}
+    </div>
   </div>
 </div>
 
@@ -69,12 +90,12 @@
               {% if e.batch %}{{ e.batch.name }} ({{ e.batch.start_time|time:"h:i A" }}){% else %}Batch TBD{% endif %}<br>
               Trainer: <strong>{% if e.trainer %}{{ e.trainer.get_full_name|default:e.trainer.username }}{% else %}Unassigned{% endif %}</strong>
               <div style="margin-top:5px;">
-              {% if e.exam_fee_included %}
-                <span class="badge badge-active">Exam Fee Included in Main Fee</span>
-              {% else %}
-                <span class="badge badge-center">Exam Fee Separate (&#8377;250)</span>
-              {% endif %}
-            </div>
+                {% if e.exam_fee_included %}
+                  <span class="badge badge-active">Exam Fee Included in Main Fee</span>
+                {% else %}
+                  <span class="badge badge-center">Exam Fee Separate (&#8377;250)</span>
+                {% endif %}
+              </div>
             </small>
           </td>
 
@@ -132,7 +153,7 @@
                 {% endif %}
               {% elif e.status == 'ON_HOLD' %}
                 {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_trainer or request.user.is_course_manager %}
-                  <form method="post" action="{% url 'students:resume_course' e.pk %}">
+                  <form method="post" action="{% url 'students:resume_course' e.pk %}" style="margin:0;">
                     {% csrf_token %}
                     <input type="hidden" name="next" value="{{ request.path }}">
                     <button type="submit" class="btn btn-primary btn-sm">Resume Course</button>
@@ -147,6 +168,16 @@
               {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_course_manager %}
                 <a href="{% url 'students:enrollment_update' e.pk %}" class="btn btn-dark btn-sm">Edit / Complete</a>
               {% endif %}
+
+              <button type="button"
+                      class="btn btn-wa btn-sm wa-trigger-btn"
+                      data-wa-event="{% if e.is_overdue %}COURSE_EXTENSION_ALERT{% else %}BATCH_TRAINER_ASSIGNED{% endif %}"
+                      data-student-id="{{ student.pk }}"
+                      data-courses="{{ e.course.name }}{% if e.batch %} ({{ e.batch.name }}){% endif %}"
+                      data-center-name="{{ e.center.name|default:'' }}"
+                      data-trainer-name="{% if e.trainer %}{{ e.trainer.get_full_name|default:e.trainer.username }}{% endif %}">
+                WhatsApp
+              </button>
             </div>
           </td>
         </tr>
@@ -165,14 +196,14 @@
     <form method="post" action="{% url 'students:add_installment' student.pk %}">
       {% csrf_token %}
       <div class="form-row">
-        <div class="form-group"><label class="form-label">Amount (₹)</label>{{ installment_form.amount }}</div>
+        <div class="form-group"><label class="form-label">Amount (&#8377;)</label>{{ installment_form.amount }}</div>
         <div class="form-group"><label class="form-label">Payment Date</label>{{ installment_form.payment_date }}</div>
       </div>
       <div class="form-row">
         <div class="form-group"><label class="form-label">Mode</label>{{ installment_form.payment_mode }}</div>
         <div class="form-group"><label class="form-label">Remarks</label>{{ installment_form.remarks }}</div>
       </div>
-      <button type="submit" class="btn btn-primary">Save Payment & Generate Receipt</button>
+      <button type="submit" class="btn btn-primary">Save Payment &amp; Generate Receipt</button>
     </form>
   </div>
 
@@ -183,7 +214,7 @@
     {% endif %}
     <form method="post" action="{% url 'students:submit_fee_request' student.pk %}">
       {% csrf_token %}
-      <div class="form-group"><label class="form-label">Requested New Final Fee (₹)</label>{{ fee_request_form.requested_amount }}</div>
+      <div class="form-group"><label class="form-label">Requested New Final Fee (&#8377;)</label>{{ fee_request_form.requested_amount }}</div>
       <div class="form-group"><label class="form-label">Reason</label>{{ fee_request_form.reason }}</div>
       <button type="submit" class="btn btn-dark">Send Request to Manager</button>
     </form>
@@ -192,7 +223,7 @@
 {% endif %}
 
 <!-- Payment Receipts -->
-<h3 style="margin-bottom:10px;">Payment History & Receipts</h3>
+<h3 style="margin-bottom:10px;">Payment History &amp; Receipts</h3>
 <div class="table-wrap" style="margin-bottom:24px;">
   <table>
     <thead>
@@ -203,10 +234,25 @@
         <tr>
           <td><strong>{{ inst.receipt_no }}</strong></td>
           <td>{{ inst.payment_date|date:"d M Y" }}</td>
-          <td><strong>₹{{ inst.amount }}</strong></td>
+          <td><strong>&#8377;{{ inst.amount }}</strong></td>
           <td>{{ inst.get_payment_mode_display }}</td>
           <td>{{ inst.collected_by.username|default:"—" }}</td>
-          <td><a href="{% url 'students:receipt' inst.pk %}" target="_blank" class="btn btn-outline btn-sm">Print Receipt</a></td>
+          <td>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <a href="{% url 'students:receipt' inst.pk %}" target="_blank" class="btn btn-outline btn-sm">Print Receipt</a>
+              {% if request.user.is_manager or request.user.is_counsellor %}
+                <button type="button"
+                        class="btn btn-wa btn-sm wa-trigger-btn"
+                        data-wa-event="FEE_RECEIPT"
+                        data-student-id="{{ student.pk }}"
+                        data-amount="{{ inst.amount|floatformat:0 }}"
+                        data-receipt-no="{{ inst.receipt_no|default:inst.pk }}"
+                        data-payment-mode="{{ inst.get_payment_mode_display }}">
+                  Share Receipt
+                </button>
+              {% endif %}
+            </div>
+          </td>
         </tr>
       {% empty %}
         <tr><td colspan="6">No installments recorded yet.</td></tr>
@@ -276,8 +322,18 @@
                 {{ ex.certificate.get_status_display }}
               </span>
               {% if ex.certificate.given_date %}<br><small>Given: {{ ex.certificate.given_date|date:"d M Y" }}</small>{% endif %}
-              <div style="margin-top:4px;">
+              <div style="margin-top:4px; display:flex; gap:5px; flex-wrap:wrap;">
                 <a href="{% url 'certificates:certificate_print' ex.certificate.pk %}" target="_blank" class="btn btn-outline btn-sm">Print Cert</a>
+                {% if ex.certificate.status == 'PRINTED' %}
+                  <button type="button"
+                          class="btn btn-wa btn-sm wa-trigger-btn"
+                          data-wa-event="CERTIFICATE_READY"
+                          data-student-id="{{ student.pk }}"
+                          data-courses="{{ ex.student_course.course.name }}"
+                          data-center-name="{{ ex.student_course.center.name|default:'' }}">
+                    Notify Pickup
+                  </button>
+                {% endif %}
               </div>
             {% else %}
               <span style="color:#6b7280;">Not Issued</span>
@@ -368,7 +424,7 @@
 <div class="table-wrap">
   <table>
     <thead>
-      <tr><th>Date & Time</th><th>Event</th><th>Details</th><th>By</th></tr>
+      <tr><th>Date &amp; Time</th><th>Event</th><th>Details</th><th>By</th></tr>
     </thead>
     <tbody>
       {% for act in activities %}

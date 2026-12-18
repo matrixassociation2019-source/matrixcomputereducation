@@ -26,6 +26,12 @@
   </div>
   <div class="action-bar">
     <a href="{% url 'employees:employee_list' %}" class="btn btn-outline">&larr; Directory</a>
+    <button type="button"
+            class="btn btn-wa wa-trigger-btn"
+            data-wa-event="GENERAL_NOTICE"
+            data-target-user-id="{{ emp.user.pk }}">
+      WhatsApp Staff
+    </button>
     <a href="{% url 'employees:employee_edit' emp.pk %}" class="btn btn-dark">Edit Profile &amp; Roles</a>
     {% if not is_self %}
       <form method="post" action="{% url 'employees:employee_toggle_active' emp.pk %}" style="display:inline;">
@@ -52,17 +58,17 @@
       <tr><td style="color:#6b7280; padding:4px 0;">Mobile / Alt</td><td><strong>{{ emp.mobile_no|default:"—" }}</strong>{% if emp.alternate_phone %} / {{ emp.alternate_phone }}{% endif %}</td></tr>
       <tr><td style="color:#6b7280; padding:4px 0;">Email</td><td>{{ emp.user.email|default:"—" }}</td></tr>
       <tr>
-  <td style="color:#6b7280; padding:4px 0;">Assigned Centers</td>
-  <td>
-    {% for c in emp.all_centers %}
-      <span class="badge {% if c == emp.primary_center %}badge-active{% else %}badge-center{% endif %}">
-        {{ c.name }}{% if c == emp.primary_center %} (Primary){% endif %}
-      </span>
-    {% empty %}
-      All / Unassigned
-    {% endfor %}
-  </td>
-</tr>
+        <td style="color:#6b7280; padding:4px 0;">Assigned Centers</td>
+        <td>
+          {% for c in emp.all_centers %}
+            <span class="badge {% if c == emp.primary_center %}badge-active{% else %}badge-center{% endif %}">
+              {{ c.name }}{% if c == emp.primary_center %} (Primary){% endif %}
+            </span>
+          {% empty %}
+            All / Unassigned
+          {% endfor %}
+        </td>
+      </tr>
       <tr><td style="color:#6b7280; padding:4px 0;">Employment</td><td>{{ emp.get_employment_type_display }} &bull; Joined <strong>{{ emp.joining_date|date:"d M Y" }}</strong></td></tr>
       {% if emp.relieving_date %}
         <tr><td style="color:#991b1b; padding:4px 0;">Relieving Date</td><td><strong style="color:#991b1b;">{{ emp.relieving_date|date:"d M Y" }}</strong></td></tr>
@@ -95,47 +101,47 @@
       </div>
     </div>
 
- <strong style="font-size:0.84rem; color:#374151;">Duty Shift Timings ({{ shifts|length }}):</strong>
-{% if shifts %}
-  <div style="margin:8px 0 12px; display:flex; flex-direction:column; gap:6px;">
-    {% for sh in shifts %}
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; background:#f9fafb; border:1px solid #e5e7eb; padding:7px 10px; border-radius:6px; font-size:0.84rem;">
-        <div>
-          <strong>{{ sh.shift_label }}</strong>:
-          {{ sh.start_time|time:"h:i A" }} &ndash; {{ sh.end_time|time:"h:i A" }}
-          <span class="badge badge-center" style="margin-left:4px;">{{ sh.center.name|default:"All Centers" }}</span>
-          {% if not sh.is_active %}<span class="badge badge-inactive">Inactive</span>{% endif %}
-        </div>
-        <form method="post" action="{% url 'employees:shift_delete' emp.pk sh.pk %}" style="margin:0;">
-          {% csrf_token %}
-          <button type="submit" class="btn btn-outline btn-sm" style="color:#dc2626; border-color:#fca5a5;"
-                  onclick="return confirm('Remove this shift?');">Remove</button>
-        </form>
+    <strong style="font-size:0.84rem; color:#374151;">Duty Shift Timings ({{ shifts|length }}):</strong>
+    {% if shifts %}
+      <div style="margin:8px 0 12px; display:flex; flex-direction:column; gap:6px;">
+        {% for sh in shifts %}
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; background:#f9fafb; border:1px solid #e5e7eb; padding:7px 10px; border-radius:6px; font-size:0.84rem;">
+            <div>
+              <strong>{{ sh.shift_label }}</strong>:
+              {{ sh.start_time|time:"h:i A" }} &ndash; {{ sh.end_time|time:"h:i A" }}
+              <span class="badge badge-center" style="margin-left:4px;">{{ sh.center.name|default:"All Centers" }}</span>
+              {% if not sh.is_active %}<span class="badge badge-inactive">Inactive</span>{% endif %}
+            </div>
+            <form method="post" action="{% url 'employees:shift_delete' emp.pk sh.pk %}" style="margin:0;">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-outline btn-sm" style="color:#dc2626; border-color:#fca5a5;"
+                      onclick="return confirm('Remove this shift?');">Remove</button>
+            </form>
+          </div>
+        {% endfor %}
       </div>
-    {% endfor %}
-  </div>
-{% else %}
-  <p style="font-size:0.82rem; color:#6b7280; margin:4px 0 10px;">No duty shifts configured yet.</p>
-{% endif %}
+    {% else %}
+      <p style="font-size:0.82rem; color:#6b7280; margin:4px 0 10px;">No duty shifts configured yet.</p>
+    {% endif %}
 
-<details style="margin:6px 0 12px;">
-  <summary style="cursor:pointer; font-size:0.84rem; font-weight:700; color:#1d4ed8;">+ Add Another Shift Timing</summary>
-  <form method="post" action="{% url 'employees:shift_add' emp.pk %}" style="margin-top:10px; background:#f9fafb; padding:10px; border-radius:8px; border:1px solid #e5e7eb;">
-    {% csrf_token %}
-    <div class="form-row">
-      <div class="form-group"><label class="form-label">Label</label>{{ shift_form.shift_label }}</div>
-      <div class="form-group"><label class="form-label">Center</label>{{ shift_form.center }}</div>
-    </div>
-    <div class="form-row">
-      <div class="form-group"><label class="form-label">Start Time</label>{{ shift_form.start_time }}</div>
-      <div class="form-group"><label class="form-label">End Time</label>{{ shift_form.end_time }}</div>
-    </div>
-    <label style="font-size:0.82rem; display:inline-flex; align-items:center; gap:5px; margin-bottom:8px;">
-      {{ shift_form.is_active }} Active Shift
-    </label><br>
-    <button type="submit" class="btn btn-primary btn-sm">Save Shift</button>
-  </form>
-</details>
+    <details style="margin:6px 0 12px;">
+      <summary style="cursor:pointer; font-size:0.84rem; font-weight:700; color:#1d4ed8;">+ Add Another Shift Timing</summary>
+      <form method="post" action="{% url 'employees:shift_add' emp.pk %}" style="margin-top:10px; background:#f9fafb; padding:10px; border-radius:8px; border:1px solid #e5e7eb;">
+        {% csrf_token %}
+        <div class="form-row">
+          <div class="form-group"><label class="form-label">Label</label>{{ shift_form.shift_label }}</div>
+          <div class="form-group"><label class="form-label">Center</label>{{ shift_form.center }}</div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label class="form-label">Start Time</label>{{ shift_form.start_time }}</div>
+          <div class="form-group"><label class="form-label">End Time</label>{{ shift_form.end_time }}</div>
+        </div>
+        <label style="font-size:0.82rem; display:inline-flex; align-items:center; gap:5px; margin-bottom:8px;">
+          {{ shift_form.is_active }} Active Shift
+        </label><br>
+        <button type="submit" class="btn btn-primary btn-sm">Save Shift</button>
+      </form>
+    </details>
 
     <!-- Quick Manager Password Reset -->
     <details style="margin-top:8px; padding-top:10px; border-top:1px solid #e5e7eb;">
@@ -157,7 +163,16 @@
   <div class="card" style="margin-bottom:24px; border-top:4px solid #2563eb;">
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:14px;">
       <h2 style="font-size:1.05rem; margin:0;">Trainer Performance &amp; &#8377;250 Exam Fee Settlement</h2>
-      <div style="display:flex; gap:6px;">
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        {% if trainer_panel.fee_pending > 0 %}
+          <button type="button"
+                  class="btn btn-wa btn-sm wa-trigger-btn"
+                  data-wa-event="EXAM_CASH_HANDOVER_REMINDER"
+                  data-target-user-id="{{ emp.user.pk }}"
+                  data-amount="{{ trainer_panel.fee_pending|floatformat:0 }}">
+            Remind &#8377;{{ trainer_panel.fee_pending|floatformat:0 }} Handover
+          </button>
+        {% endif %}
         <a href="{% url 'reports:trainers' %}?trainer={{ emp.user.pk }}" class="btn btn-outline btn-sm">Full Trainer Report</a>
         <a href="{% url 'exams:fee_settlement' %}?trainer={{ emp.user.pk }}" class="btn btn-dark btn-sm">&#8377;250 Handover Ledger</a>
       </div>
@@ -283,13 +298,29 @@
   <div class="table-wrap">
     <h3 style="padding:12px 14px 4px; font-size:1rem;">Recent Duty Attendance Logs</h3>
     <table>
-      <thead><tr><th>Date</th><th>In &ndash; Out</th><th>Duration</th><th>Status</th></tr></thead>
+      <thead><tr><th>Date</th><th>In &ndash; Out</th><th>Duration &amp; Late Alert</th><th>Status</th></tr></thead>
       <tbody>
         {% for log in duty_summary.recent_logs %}
           <tr>
             <td>{{ log.date|date:"d M Y" }}</td>
-            <td>{{ log.in_time|time:"h:i A"|default:"—" }} &ndash; {{ log.out_time|time:"h:i A"|default:"Active" }}</td>
-            <td>{{ log.duration_display }}  {% if log.late_minutes %} <small style="color:#d97706;">(+{{ log.late_display }} late)</small> {% endif %}</td>
+            <td>
+              {{ log.in_time|time:"h:i A"|default:"—" }} &ndash; {{ log.out_time|time:"h:i A"|default:"Active" }}
+              {% if log.center %}<br><small style="color:#6b7280;">{{ log.center.name }}</small>{% endif %}
+            </td>
+            <td>
+              {{ log.duration_display }}
+              {% if log.late_minutes %}
+                <small style="color:#d97706; font-weight:600;">(+{{ log.late_display }} late)</small>
+                <button type="button"
+                        class="btn btn-wa btn-sm wa-trigger-btn"
+                        style="padding:2px 8px; font-size:0.72rem; margin-left:4px;"
+                        data-wa-event="STAFF_LATE_ALERT"
+                        data-timelog-id="{{ log.pk }}"
+                        data-target-user-id="{{ emp.user.pk }}">
+                  Notify
+                </button>
+              {% endif %}
+            </td>
             <td><span class="badge badge-global">{{ log.get_status_display }}</span></td>
           </tr>
         {% empty %}

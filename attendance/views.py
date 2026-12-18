@@ -15,6 +15,8 @@ from .models import Attendance, StudentHoliday, StaffShift, StaffTimeLog
 from django.db.models import Q
 from accounts.models import User
 
+# from whatsapp.services import send_staff_late_auto_alert
+
 
 class RollCallView(RoleRequiredMixin, View):
     """
@@ -213,6 +215,8 @@ class StaffSelfPunchView(LoginRequiredMixin, View):
             .order_by("-in_time")
             .first()
         )
+        # if log.late_minutes > 0:
+        #     send_staff_late_auto_alert(log)
 
         if open_session:
             open_session.out_time = now_time
