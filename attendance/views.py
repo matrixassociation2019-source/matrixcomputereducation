@@ -216,7 +216,7 @@ class StaffSelfPunchView(LoginRequiredMixin, View):
 
         if open_session:
             open_session.out_time = now_time
-            open_session.save()
+            open_session.save(update_fields=["out_time"])
             total_mins = sum(
                 log.duration_minutes for log in StaffTimeLog.objects.filter(staff=request.user, date=today)
             )
@@ -233,7 +233,7 @@ class StaffSelfPunchView(LoginRequiredMixin, View):
                 status=StaffTimeLog.Status.PRESENT,
                 marked_by=request.user,
             )
-            late_note = f" ({log.late_minutes}m late)" if log.late_minutes > 0 else ""
+            late_note = f" ({log.late_display} late after {StaffTimeLog.LATE_GRACE_MINUTES}m grace)" if log.late_minutes > 0 else ""
             messages.success(request, f"Checked In at {now_time.strftime('%I:%M %p')}{late_note}.")
 
         return redirect(request.POST.get("next") or "dashboard")

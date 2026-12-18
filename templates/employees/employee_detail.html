@@ -84,7 +84,15 @@
       <div><small style="color:#6b7280;">Days Present</small><br><strong style="font-size:1.15rem; color:#065f46;">{{ duty_summary.days_present }}</strong></div>
       <div><small style="color:#6b7280;">Leave / Absent</small><br><strong style="font-size:1.15rem; color:#dc2626;">{{ duty_summary.days_leave_absent }}</strong></div>
       <div><small style="color:#6b7280;">Hours Logged</small><br><strong style="font-size:1.15rem;">{{ duty_summary.total_hours_display }}</strong></div>
-      <div><small style="color:#6b7280;">Late Minutes</small><br><strong style="font-size:1.15rem; color:#d97706;">{{ duty_summary.total_late_minutes }}m</strong></div>
+      <div>
+        <small style="color:#6b7280;">Late ({{ duty_summary.grace_minutes }}m grace)</small><br>
+        <strong style="font-size:1.15rem; color:{% if duty_summary.total_late_minutes > 0 %}#d97706{% else %}#065f46{% endif %};">
+          {{ duty_summary.total_late_display }}
+        </strong>
+        {% if duty_summary.late_days %}
+          <small style="color:#6b7280;">({{ duty_summary.late_days }}d)</small>
+        {% endif %}
+      </div>
     </div>
 
  <strong style="font-size:0.84rem; color:#374151;">Duty Shift Timings ({{ shifts|length }}):</strong>
@@ -281,7 +289,7 @@
           <tr>
             <td>{{ log.date|date:"d M Y" }}</td>
             <td>{{ log.in_time|time:"h:i A"|default:"—" }} &ndash; {{ log.out_time|time:"h:i A"|default:"Active" }}</td>
-            <td>{{ log.duration_display }}{% if log.late_minutes %} <small style="color:#d97706;">(+{{ log.late_minutes }}m late)</small>{% endif %}</td>
+            <td>{{ log.duration_display }}  {% if log.late_minutes %} <small style="color:#d97706;">(+{{ log.late_display }} late)</small> {% endif %}</td>
             <td><span class="badge badge-global">{{ log.get_status_display }}</span></td>
           </tr>
         {% empty %}

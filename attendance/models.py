@@ -3,9 +3,8 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
-from students.models import Student, StudentCourse
 from centers.models import Center
-from students.models import StudentActivity, StudentCourse, count_working_days
+from students.models import Student, StudentActivity, StudentCourse, count_working_days
 
 class Attendance(models.Model):
     class Status(models.TextChoices):
@@ -148,6 +147,9 @@ class StaffTimeLog(models.Model):
     Daily In-Time & Out-Time punch log.
     Supports multiple sessions per day for split-shift faculty (e.g., 8-12 and 4-9).
     """
+    LATE_GRACE_MINUTES = 10          # 10-minute grace; only excess minutes count as late
+    EARLY_PUNCH_BUFFER_MINUTES = 120 # Early check-ins up to 2h before shift map to that shift
+
     class Status(models.TextChoices):
         PRESENT = "PRESENT", "Present"
         HALF_DAY = "HALF_DAY", "Half Day"
@@ -183,35 +185,95 @@ class StaffTimeLog(models.Model):
     class Meta:
         ordering = ["-date", "staff__username", "in_time"]
 
+    @classmethod
+    def _match_shift_for_time(cls, log_date, punch_time, shifts):
+        """
+        Maps a punch-in time to its single best matching StaffShift:
+        1. Active shift covering punch_time (if back-to-back/overlapping, picks latest start_time).
+        2. Early check-in within EARLY_PUNCH_BUFFER_MINUTES before an upcoming shift.
+        """
+        if not punch_time or not shifts:
+            return None
+
+        active_matches = [s for s in shifts if s.start_time <= punch_time <= s.end_time]
+        if active_matches:
+            return max(active_matches, key=lambda s: s.start_time)
+
+        punch_dt = datetime.combine(log_date, punch_time)
+        early_matches = []
+        for s in shifts:
+            start_dt = datetime.combine(log_date, s.start_time)
+            mins_before = (start_dt - punch_dt).total_seconds() / 60
+            if 0 < mins_before <= cls.EARLY_PUNCH_BUFFER_MINUTES:
+                early_matches.append((mins_before, s))
+        if early_matches:
+            early_matches.sort(key=lambda item: item[0])
+            return early_matches[0][1]
+
+        return None
+
     def compute_late_minutes(self) -> int:
         if not self.in_time or self.status in (self.Status.LEAVE, self.Status.ABSENT):
             return 0
-        # Find active shifts where the staff punched in during the shift window
-        shifts = StaffShift.objects.filter(
-            staff=self.staff,
-            is_active=True,
-            start_time__lte=self.in_time,
-            end_time__gte=self.in_time,
+
+        log_date = self.date or timezone.localdate()
+        all_shifts = list(
+            StaffShift.objects.filter(staff_id=self.staff_id, is_active=True).order_by("start_time")
         )
-        if not shifts.exists():
+        if not all_shifts:
             return 0
-        in_dt = datetime.combine(dt_date.today(), self.in_time)
-        diffs = [
-            int((in_dt - datetime.combine(dt_date.today(), s.start_time)).total_seconds() // 60)
-            for s in shifts
-        ]
-        return max(min(diffs), 0)
+
+        def _shifts_for_center(cid):
+            if not cid:
+                return all_shifts
+            return [s for s in all_shifts if s.center_id is None or s.center_id == cid]
+
+        matched_shift = self._match_shift_for_time(log_date, self.in_time, _shifts_for_center(self.center_id))
+        if not matched_shift:
+            return 0
+
+        # Mid-shift break protection: if an earlier punch today already matched this same shift, 0m late
+        earlier_logs = (
+            StaffTimeLog.objects.filter(
+                staff_id=self.staff_id,
+                date=log_date,
+                in_time__isnull=False,
+                in_time__lt=self.in_time,
+            )
+            .exclude(status__in=[self.Status.LEAVE, self.Status.ABSENT])
+        )
+        if self.pk:
+            earlier_logs = earlier_logs.exclude(pk=self.pk)
+
+        for prev in earlier_logs:
+            prev_shift = self._match_shift_for_time(log_date, prev.in_time, _shifts_for_center(prev.center_id))
+            if prev_shift and prev_shift.pk == matched_shift.pk:
+                return 0
+
+        # Apply 10-minute grace period and count excess minutes only
+        in_dt = datetime.combine(log_date, self.in_time)
+        shift_start_dt = datetime.combine(log_date, matched_shift.start_time)
+        raw_delay_mins = int((in_dt - shift_start_dt).total_seconds() // 60)
+        return max(raw_delay_mins - self.LATE_GRACE_MINUTES, 0)
 
     def save(self, *args, **kwargs):
-        self.late_minutes = self.compute_late_minutes()
+        update_fields = kwargs.get("update_fields")
+        # Only recompute on creation or when check-in/shift-relevant fields change
+        if update_fields is None or any(
+            f in update_fields for f in ("in_time", "status", "center", "center_id", "date")
+        ):
+            self.late_minutes = self.compute_late_minutes()
+            if update_fields is not None and "late_minutes" not in update_fields:
+                kwargs["update_fields"] = list(update_fields) + ["late_minutes"]
         super().save(*args, **kwargs)
 
     @property
     def duration_minutes(self) -> int:
         if not self.in_time or not self.out_time:
             return 0
-        in_dt = datetime.combine(dt_date.today(), self.in_time)
-        out_dt = datetime.combine(dt_date.today(), self.out_time)
+        log_date = self.date or timezone.localdate()
+        in_dt = datetime.combine(log_date, self.in_time)
+        out_dt = datetime.combine(log_date, self.out_time)
         diff = int((out_dt - in_dt).total_seconds() // 60)
         return max(diff, 0)
 
@@ -221,6 +283,13 @@ class StaffTimeLog(models.Model):
         if mins <= 0:
             return "In Progress" if (self.in_time and not self.out_time) else "0m"
         hrs, rem = divmod(mins, 60)
+        return f"{hrs}h {rem}m" if hrs else f"{rem}m"
+
+    @property
+    def late_display(self) -> str:
+        if self.late_minutes <= 0:
+            return "0m"
+        hrs, rem = divmod(self.late_minutes, 60)
         return f"{hrs}h {rem}m" if hrs else f"{rem}m"
 
     def __str__(self):

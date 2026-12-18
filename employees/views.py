@@ -181,6 +181,10 @@ class EmployeeDetailView(RoleRequiredMixin, View):
         )
         total_month_mins = sum(log.duration_minutes for log in month_logs)
         hrs, rem = divmod(total_month_mins, 60)
+
+        total_late_mins = sum(log.late_minutes for log in month_logs)
+        late_hrs, late_rem = divmod(total_late_mins, 60)
+        late_days = len({log.date for log in month_logs if log.late_minutes > 0})
         duty_summary = {
             "days_present": len({
                 log.date for log in month_logs
@@ -191,7 +195,10 @@ class EmployeeDetailView(RoleRequiredMixin, View):
                 if log.status in (StaffTimeLog.Status.LEAVE, StaffTimeLog.Status.ABSENT)
             }),
             "total_hours_display": f"{hrs}h {rem}m" if hrs else f"{rem}m",
-            "total_late_minutes": sum(log.late_minutes for log in month_logs),
+            "total_late_minutes": total_late_mins,
+            "total_late_display": f"{late_hrs}h {late_rem}m" if late_hrs else f"{late_rem}m",
+            "late_days": late_days,
+            "grace_minutes": StaffTimeLog.LATE_GRACE_MINUTES,
             "recent_logs": list(
                 StaffTimeLog.objects.filter(staff=u).select_related("center").order_by("-date", "-in_time")[:12]
             ),
