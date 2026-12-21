@@ -64,7 +64,7 @@
             <small style="color:#4b5563;">
               {% if sc.center %}{{ sc.center.name }}{% else %}Center TBD{% endif %} &bull;
               {% if sc.batch %}{{ sc.batch.name }}{% else %}Batch TBD{% endif %} &bull;
-              Trainer: {{ sc.trainer.username|default:"TBD" }}
+              Trainer: {{ sc.trainer.get_full_name|default:sc.trainer.username|default:"TBD" }}
             </small>
           </td>
           <td style="font-size:0.84rem;">
@@ -100,24 +100,41 @@
             {% endif %}
           </td>
           <td>
-            <div style="display:flex; gap:5px; flex-wrap:wrap;">
+            <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
               {% if sc.status == 'PENDING' %}
                 {% if request.user.is_manager or request.user.is_batch_manager %}
-                  <a href="{% url 'students:start_course' sc.pk %}" class="btn btn-primary btn-sm">Start Course</a>
+                  <a href="{% url 'students:start_course' sc.pk %}?next={{ request.get_full_path|urlencode }}" class="btn btn-primary btn-sm">Start Course</a>
                 {% endif %}
               {% elif sc.status == 'ON_HOLD' %}
-                <form method="post" action="{% url 'students:resume_course' sc.pk %}">
+                <form method="post" action="{% url 'students:resume_course' sc.pk %}" style="margin:0;">
                   {% csrf_token %}
                   <input type="hidden" name="next" value="{{ request.get_full_path }}">
                   <button type="submit" class="btn btn-primary btn-sm">Resume Course</button>
                 </form>
               {% elif sc.status == 'ACTIVE' %}
-                <a href="{% url 'students:request_extension' sc.pk %}" class="btn btn-outline btn-sm">+ Extend Days</a>
+                <a href="{% url 'students:request_extension' sc.pk %}?next={{ request.get_full_path|urlencode }}" class="btn btn-outline btn-sm">+ Extend Days</a>
                 {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_course_manager %}
                   <a href="{% url 'students:enrollment_update' sc.pk %}" class="btn btn-dark btn-sm">Edit / Complete</a>
                 {% endif %}
               {% endif %}
+
+              <button type="button"
+                      class="btn btn-wa btn-sm wa-trigger-btn"
+                      data-wa-event="{% if sc.is_overdue %}COURSE_EXTENSION_ALERT{% elif sc.status == 'COMPLETED' %}GENERAL_NOTICE{% else %}BATCH_TRAINER_ASSIGNED{% endif %}"
+                      data-student-id="{{ sc.student.pk }}"
+                      data-courses="{{ sc.course.name }}{% if sc.batch %} ({{ sc.batch.name }}){% endif %}"
+                      data-center-name="{{ sc.center.name|default:'' }}"
+                      data-trainer-name="{% if sc.trainer %}{{ sc.trainer.get_full_name|default:sc.trainer.username }}{% endif %}"
+                      data-date="{% if sc.expected_end_date %}{{ sc.expected_end_date|date:'d M Y' }}{% endif %}">
+                {% if sc.is_overdue %}Overdue Alert{% else %}WhatsApp{% endif %}
+              </button>
             </div>
+
+            {% if sc.last_wa_sent_at %}
+              <small style="display:block; margin-top:4px; color:#065f46; font-weight:600;">
+                Notified {{ sc.last_wa_sent_at|timesince }} ago{% if sc.last_wa_sent_by %} by {{ sc.last_wa_sent_by }}{% endif %}
+              </small>
+            {% endif %}
           </td>
         </tr>
       {% empty %}

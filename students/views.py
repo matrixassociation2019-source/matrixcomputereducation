@@ -17,6 +17,7 @@ from centers.models import Batch
 from courses.models import Course
 from enquiries.models import Enquiry
 from exams.models import StudentExam
+from whatsapp.models import WhatsAppLog
 
 from .forms import (
     CourseExtensionRequestForm,
@@ -615,6 +616,34 @@ class CourseProgressTrackerView(RoleRequiredMixin, ListView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        enrollments = list(context["enrollments"])
+
+        student_ids = {sc.student_id for sc in enrollments}
+        wa_map = {}
+        if student_ids:
+            for log in (
+                    WhatsAppLog.objects.filter(
+                        student_id__in=student_ids,
+                        event_code__in=("COURSE_EXTENSION_ALERT", "BATCH_TRAINER_ASSIGNED"),
+                    )
+                            .select_related("sent_by")
+                            .order_by("-sent_at")
+            ):
+                key = (log.student_id, log.event_code)
+                if key not in wa_map:
+                    sender = (
+                        (log.sent_by.get_full_name() or log.sent_by.username)
+                        if log.sent_by
+                        else "Auto"
+                    )
+                    wa_map[key] = (log.sent_at, sender)
+
+        for sc in enrollments:
+            target_event = "COURSE_EXTENSION_ALERT" if sc.is_overdue else "BATCH_TRAINER_ASSIGNED"
+            hit = wa_map.get((sc.student_id, target_event))
+            sc.last_wa_sent_at, sc.last_wa_sent_by = hit if hit else (None, "")
+
+        context["enrollments"] = enrollments
         context["courses"] = Course.objects.filter(is_active=True)
         context["selected_status"] = self.request.GET.get("status", "")
         context["selected_course"] = self.request.GET.get("course", "")
