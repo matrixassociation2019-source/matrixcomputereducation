@@ -33,6 +33,7 @@
       <div class="capacity-item"><span>TeleCaller</span><strong>{{ enquiry.assigned_telecaller.username|default:"Unassigned" }}</strong></div>
       <div class="capacity-item"><span>Preferred Center</span><strong>{{ enquiry.preferred_center.name|default:"—" }}</strong></div>
       <div class="capacity-item"><span>Preferred Batch</span><strong>{{ enquiry.preferred_batch.name|default:"—" }}</strong></div>
+      <div class="capacity-item"><span>Qualification</span><strong>{{ enquiry.get_qualification_display|default:"—" }}</strong></div>
       <div class="capacity-item">
         <span>Interested Courses</span>
         <strong>

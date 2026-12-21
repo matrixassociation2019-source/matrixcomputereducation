@@ -27,6 +27,12 @@
     <option value="ON_HOLD">On Hold</option>
     <option value="DROPPED">Dropped</option>
   </select>
+  <select id="student-qualification-filter" class="form-control" >
+    <option value="all">Qualification</option>
+    {% for q in qualification_choices %}
+    <option value="{{q.0}}">{{ q.1 }}</option>
+    {% endfor %}
+  </select>
 </div>
 
 <div class="table-wrap">
@@ -44,11 +50,13 @@
       {% for st in students %}
         <tr class="student-row"
             data-search="{{ st.short_id }} {{ st.name }} {{ st.mobile_no }} {% for e in st.enrollments.all %}{{ e.course.code }} {{ e.center.name }} {% endfor %}"
-            data-status="{{ st.status }}">
+            data-status="{{ st.status }}"
+            data-qualification="{{ st.qualification|default:'' }}">
           <td>
             <span class="badge badge-global">{{ st.short_id }}</span><br>
             <strong>{{ st.name }}</strong><br>
-            <small style="color:#4b5563;">{{ st.mobile_no }}</small>
+            <small style="color:#4b5563;">{{ st.mobile_no }} &bull; {{ st.get_qualification_display|default:"—" }}</small>
+
           </td>
           <td style="font-size:0.83rem;">
             {% for e in st.enrollments.all %}

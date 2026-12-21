@@ -11,7 +11,7 @@
     <div>
       <span class="badge badge-global">{{ student.short_id }}</span>
       <h1 class="page-title">{{ student.name }}</h1>
-      <p class="page-subtitle">{{ student.mobile_no }} &bull; Joined {{ student.joining_date|date:"d M Y" }} &bull; Counsellor: {{ student.counsellor.username|default:"—" }}</p>
+      <p class="page-subtitle">{{ student.mobile_no }} &bull; Joined {{ student.joining_date|date:"d M Y" }} &bull;  Counsellor: {{ student.counsellor.username|default:"—" }} <br>&bull; Qualification: {{ student.get_qualification_display|default:"—" }}</p>
     </div>
   </div>
   <div class="action-bar">

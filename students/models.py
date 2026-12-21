@@ -5,13 +5,12 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Sum
 from django.utils import timezone
-from accounts.models import RoleChoices
+from accounts.models import QualificationChoices, RoleChoices
 from centers.models import Batch, Center
 from courses.models import Course
 from enquiries.models import Enquiry
 from datetime import timedelta
 from django.core.exceptions import ValidationError
-
 
 class Student(models.Model):
     class Status(models.TextChoices):
@@ -37,7 +36,12 @@ class Student(models.Model):
     email = models.EmailField(blank=True)
     date_of_birth = models.DateField(null=True, blank=True)
     address = models.TextField(blank=True)
-    qualification = models.CharField(max_length=120, blank=True, help_text="e.g., 10th, 12th, SYBSc IT, Graduate")
+    qualification = models.CharField(
+        max_length=120,
+        choices=QualificationChoices.choices,
+        blank=True,
+        default="",
+    )
 
     # Guardian Details
     guardian_name = models.CharField(max_length=150, blank=True)

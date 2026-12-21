@@ -64,7 +64,7 @@
             <small style="color:#4b5563;">
               {% if sc.center %}{{ sc.center.name }}{% else %}Center TBD{% endif %} &bull;
               {% if sc.batch %}{{ sc.batch.name }}{% else %}Batch TBD{% endif %} &bull;
-              Trainer: {{ sc.trainer.get_full_name|default:sc.trainer.username|default:"TBD" }}
+              Trainer: {% if sc.trainer %}{{ sc.trainer.get_full_name|default:sc.trainer.username }}{% else %}TBD{% endif %}
             </small>
           </td>
           <td style="font-size:0.84rem;">

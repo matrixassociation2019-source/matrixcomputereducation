@@ -1,20 +1,28 @@
 document.addEventListener("DOMContentLoaded", () => {
-  // 1. Live Filter on Student List
+// 1. Live Filter on Student List
   const searchInput = document.getElementById("student-search");
   const statusFilter = document.getElementById("student-status-filter");
-  if (searchInput || statusFilter) {
+  const qualificationFilter = document.getElementById("student-qualification-filter");
+
+  if (searchInput || statusFilter || qualificationFilter) {
     const rows = document.querySelectorAll(".student-row");
+
     const filterRows = () => {
       const q = (searchInput?.value || "").trim().toLowerCase();
       const st = statusFilter?.value || "all";
+      const qual = qualificationFilter?.value || "all";
+
       rows.forEach((row) => {
         const matchText = (row.dataset.search || "").toLowerCase().includes(q);
         const matchSt = st === "all" || row.dataset.status === st;
-        row.style.display = matchText && matchSt ? "" : "none";
+        const matchQual = qual === "all" || (row.dataset.qualification || "") === qual;
+        row.style.display = matchText && matchSt && matchQual ? "" : "none";
       });
     };
+
     searchInput?.addEventListener("input", filterRows);
     statusFilter?.addEventListener("change", filterRows);
+    qualificationFilter?.addEventListener("change", filterRows);
   }
 
   // 2. Live Fee & Dual Discount Calculator on Admission Form

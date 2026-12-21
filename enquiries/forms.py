@@ -2,7 +2,6 @@ from django import forms
 from accounts.models import RoleChoices, User
 from .models import Enquiry, FollowUpLog, Institution, OnlinePlatform
 
-
 class InstitutionForm(forms.ModelForm):
     class Meta:
         model = Institution
@@ -50,6 +49,7 @@ class EnquiryForm(forms.ModelForm):
             "assigned_telecaller",
             "next_followup_at",
             "notes",
+            "qualification"
         ]
         widgets = {
             "name": forms.TextInput(attrs={"class": "form-control"}),
@@ -71,6 +71,7 @@ class EnquiryForm(forms.ModelForm):
             "assigned_telecaller": forms.Select(attrs={"class": "form-control"}),
             "next_followup_at": forms.DateTimeInput(attrs={"class": "form-control", "type": "datetime-local"}),
             "notes": forms.Textarea(attrs={"class": "form-control", "rows": 2}),
+            "qualification":forms.Select(attrs={"class": "form-control"}),
         }
 
     def __init__(self, *args, user=None, **kwargs):

@@ -2,17 +2,15 @@ import re
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
-from accounts.models import RoleChoices
+from accounts.models import QualificationChoices, RoleChoices
 from centers.models import Batch, Center
 from courses.models import Course
-
 
 def normalize_mobile(value: str) -> str:
     digits = re.sub(r"\D", "", value or "")
     if len(digits) < 10:
         raise ValidationError("Enter a valid 10-digit mobile number.")
     return digits[-10:]
-
 
 class Institution(models.Model):
     """Schools and Colleges where Matrix Computer Education conducts seminars."""
@@ -80,7 +78,12 @@ class Enquiry(models.Model):
     mobile_no = models.CharField(max_length=15, unique=True, db_index=True)
     alt_mobile_no = models.CharField(max_length=15, blank=True)
     email = models.EmailField(blank=True)
-
+    qualification = models.CharField(
+        max_length=120,
+        choices=QualificationChoices.choices,
+        blank=True,
+        default="",
+    )
     # Strict 1-to-1 Staff Ownership
     assigned_counsellor = models.ForeignKey(
         settings.AUTH_USER_MODEL,

@@ -11,7 +11,7 @@ from django.views import View
 from django.views.generic import DeleteView, DetailView, ListView, UpdateView
 
 from accounts.mixins import ManagerOnlyDeleteMixin, OwnRecordsQuerysetMixin, RoleRequiredMixin
-from accounts.models import FeeChangeRequest, RoleChoices
+from accounts.models import FeeChangeRequest, RoleChoices, QualificationChoices
 from attendance.utils import build_student_attendance_calendar
 from centers.models import Batch
 from courses.models import Course
@@ -62,6 +62,10 @@ class StudentListView(OwnRecordsQuerysetMixin, ListView):
         RoleChoices.TRAINER: "enrollments__trainer",
     }
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["qualification_choices"] = QualificationChoices.choices
+        return context
     def get_queryset(self):
         return (
             super()
@@ -160,6 +164,7 @@ class StudentAdmissionView(RoleRequiredMixin, View):
                 "alt_mobile_no": enquiry.alt_mobile_no,
                 "email": enquiry.email,
                 "counsellor": enquiry.assigned_counsellor or request.user,
+                "qualification": enquiry.qualification,
             }
 
         form = StudentAdmissionForm(initial=initial, user=request.user)

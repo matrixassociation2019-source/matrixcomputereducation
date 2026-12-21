@@ -7,6 +7,21 @@ from django.core.validators import RegexValidator
 from django.db import models
 from django.utils import timezone
 
+class QualificationChoices(models.TextChoices):
+    BELOW_10TH = "BELOW_10TH", "Below 10th (School)"
+    SSC = "10TH", "10th (SSC)"
+    ELEVENTH = "11TH", "11th (FYJC)"
+    HSC = "12TH", "12th (HSC)"
+    DIPLOMA = "DIPLOMA", "Diploma / ITI"
+    PURSUING_GRAD = "PURSUING_GRAD", "Pursuing Graduation (FY / SY / TY)"
+    BSC_IT_CS = "BSC_IT_CS", "B.Sc / B.Sc IT / CS"
+    BCOM = "BCOM", "B.Com"
+    BA = "BA", "B.A."
+    BCA_BTECH = "BCA_BTECH", "BCA / B.Tech / B.E."
+    GRADUATE = "GRADUATE", "Other Graduate"
+    POST_GRADUATE = "POST_GRADUATE", "Post Graduate (M.Sc / MCA / MBA / M.Com)"
+    WORKING = "WORKING", "Working Professional"
+    OTHER = "OTHER", "Other"
 
 class RoleChoices(models.TextChoices):
     MANAGER = "MANAGER", "Manager"
