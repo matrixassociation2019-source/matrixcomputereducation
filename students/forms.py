@@ -125,6 +125,14 @@ class StudentAdmissionForm(forms.ModelForm):
             "official_fee",
             "discount_percent",
             "discount_cash",
+            "room_or_chawl",
+            "building_name",
+            "area_or_road",
+            "landmark",
+            "town_or_locality",
+            "city",
+            "state",
+            "pincode"
         ]
         widgets = {
             "photo": forms.ClearableFileInput(attrs={"class": "form-control", "accept": "image/*"}),
@@ -143,6 +151,20 @@ class StudentAdmissionForm(forms.ModelForm):
             "official_fee": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "readonly": "readonly"}),
             "discount_percent": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "0", "max": "100"}),
             "discount_cash": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "0"}),
+            "room_or_chawl": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., Room 4 / Flat 302 / Chawl No. 2"}),
+            "building_name": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., Sai Krupa CHS / Wing B"}),
+            "area_or_road": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., Station Road / Sector 3"}),
+            "landmark": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., Near Railway Station / Temple"}),
+            "town_or_locality": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., Virar East / Dahisar East"}),
+            "city": forms.TextInput(attrs={"class": "form-control", "placeholder": "e.g., Mumbai / Vasai-Virar"}),
+            "state": forms.TextInput(attrs={"class": "form-control", "placeholder": "Maharashtra"}),
+            "pincode": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., 401305", "maxlength": "10"}),
         }
 
     def __init__(self, *args, user=None, **kwargs):
@@ -309,6 +331,14 @@ class StudentManagerEditForm(forms.ModelForm):
             "discount_percent",
             "discount_cash",
             "is_fee_locked",
+            "room_or_chawl",
+            "building_name",
+            "area_or_road",
+            "landmark",
+            "town_or_locality",
+            "city",
+            "state",
+            "pincode",
         ]
         widgets = {
             "photo": forms.ClearableFileInput(attrs={"class": "form-control", "accept": "image/*"}),
@@ -327,6 +357,20 @@ class StudentManagerEditForm(forms.ModelForm):
             "official_fee": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "0"}),
             "discount_percent": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "0", "max": "100"}),
             "discount_cash": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "0"}),
+            "room_or_chawl": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., Room 4 / Flat 302 / Chawl No. 2"}),
+            "building_name": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., Sai Krupa CHS / Wing B"}),
+            "area_or_road": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., Station Road / Sector 3"}),
+            "landmark": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., Near Railway Station / Temple"}),
+            "town_or_locality": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., Virar East / Dahisar East"}),
+            "city": forms.TextInput(attrs={"class": "form-control", "placeholder": "e.g., Mumbai / Vasai-Virar"}),
+            "state": forms.TextInput(attrs={"class": "form-control", "placeholder": "Maharashtra"}),
+            "pincode": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., 401305", "maxlength": "10"}),
         }
 
     def __init__(self, *args, **kwargs):
@@ -352,6 +396,14 @@ class StudentTrainerEditForm(forms.ModelForm):
             "address",
             "guardian_name",
             "guardian_mobile",
+            "room_or_chawl",
+            "building_name",
+            "area_or_road",
+            "landmark",
+            "town_or_locality",
+            "city",
+            "state",
+            "pincode",
         ]
         widgets = {
             "photo": forms.ClearableFileInput(attrs={"class": "form-control", "accept": "image/*"}),
@@ -364,6 +416,20 @@ class StudentTrainerEditForm(forms.ModelForm):
             "address": forms.Textarea(attrs={"class": "form-control", "rows": 2}),
             "guardian_name": forms.TextInput(attrs={"class": "form-control"}),
             "guardian_mobile": forms.TextInput(attrs={"class": "form-control"}),
+            "room_or_chawl": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., Room 4 / Flat 302 / Chawl No. 2"}),
+            "building_name": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., Sai Krupa CHS / Wing B"}),
+            "area_or_road": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., Station Road / Sector 3"}),
+            "landmark": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., Near Railway Station / Temple"}),
+            "town_or_locality": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., Virar East / Dahisar East"}),
+            "city": forms.TextInput(attrs={"class": "form-control", "placeholder": "e.g., Mumbai / Vasai-Virar"}),
+            "state": forms.TextInput(attrs={"class": "form-control", "placeholder": "Maharashtra"}),
+            "pincode": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., 401305", "maxlength": "10"}),
         }
 
 

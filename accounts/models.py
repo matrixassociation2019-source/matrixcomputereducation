@@ -227,3 +227,38 @@ class FeeChangeRequest(models.Model):
 
     def __str__(self):
         return f"{self.get_target_type_display()} #{self.target_record_id} ({self.status})"
+
+class AddressMixin(models.Model):
+    """Reusable structured address fields for Student and Enquiry."""
+    room_or_chawl = models.CharField(max_length=80, blank=True, default="", help_text="Room No., Flat No., or Chawl")
+    building_name = models.CharField(max_length=150, blank=True, default="", help_text="Building, Wing, or Society")
+    area_or_road = models.CharField(max_length=150, blank=True, default="", help_text="Area, Sector, or Road")
+    landmark = models.CharField(max_length=150, blank=True, default="", help_text="Nearby landmark")
+    town_or_locality = models.CharField(max_length=100, blank=True, default="", help_text="Town, suburb, or village")
+    city = models.CharField(max_length=100, blank=True, default="", help_text="City / Municipal corporation")
+    state = models.CharField(max_length=100, blank=True, default="Maharashtra")
+    pincode = models.CharField(max_length=10, blank=True, default="")
+    address = models.TextField(blank=True)
+
+    class Meta:
+        abstract = True
+
+    def compose_address(self) -> str:
+        parts = [
+            self.room_or_chawl.strip(),
+            self.building_name.strip(),
+            self.area_or_road.strip(),
+            f"Near {self.landmark.strip()}" if self.landmark.strip() else "",
+            self.town_or_locality.strip(),
+            self.city.strip(),
+        ]
+        line = ", ".join(p for p in parts if p)
+        state_pin = " ".join(x for x in [self.state.strip(), self.pincode.strip()] if x)
+        if line and state_pin:
+            return f"{line} - {state_pin}"
+        return line or state_pin
+
+    def sync_composed_address(self):
+        composed = self.compose_address()
+        if composed:
+            self.address = composed

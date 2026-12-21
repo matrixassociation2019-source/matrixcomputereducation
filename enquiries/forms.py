@@ -49,7 +49,15 @@ class EnquiryForm(forms.ModelForm):
             "assigned_telecaller",
             "next_followup_at",
             "notes",
-            "qualification"
+            "qualification",
+            "room_or_chawl",
+            "building_name",
+            "area_or_road",
+            "landmark",
+            "town_or_locality",
+            "city",
+            "state",
+            "pincode",
         ]
         widgets = {
             "name": forms.TextInput(attrs={"class": "form-control"}),
@@ -72,6 +80,20 @@ class EnquiryForm(forms.ModelForm):
             "next_followup_at": forms.DateTimeInput(attrs={"class": "form-control", "type": "datetime-local"}),
             "notes": forms.Textarea(attrs={"class": "form-control", "rows": 2}),
             "qualification":forms.Select(attrs={"class": "form-control"}),
+            "room_or_chawl": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., Room 4 / Flat 302 / Chawl No. 2"}),
+            "building_name": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., Sai Krupa CHS / Wing B"}),
+            "area_or_road": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., Station Road / Sector 3"}),
+            "landmark": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., Near Railway Station / Temple"}),
+            "town_or_locality": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., Virar East / Dahisar East"}),
+            "city": forms.TextInput(attrs={"class": "form-control", "placeholder": "e.g., Mumbai / Vasai-Virar"}),
+            "state": forms.TextInput(attrs={"class": "form-control", "placeholder": "Maharashtra"}),
+            "pincode": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., 401305", "maxlength": "10"}),
         }
 
     def __init__(self, *args, user=None, **kwargs):

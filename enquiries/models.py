@@ -2,7 +2,7 @@ import re
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
-from accounts.models import QualificationChoices, RoleChoices
+from accounts.models import AddressMixin, QualificationChoices, RoleChoices
 from centers.models import Batch, Center
 from courses.models import Course
 
@@ -50,7 +50,7 @@ class OnlinePlatform(models.Model):
         return self.name
 
 
-class Enquiry(models.Model):
+class Enquiry(AddressMixin,models.Model):
     class Status(models.TextChoices):
         NEW = "NEW", "New"
         CALLING = "CALLING", "Calling"
@@ -147,6 +147,7 @@ class Enquiry(models.Model):
 
     def save(self, *args, **kwargs):
         self.mobile_no = normalize_mobile(self.mobile_no)
+        self.sync_composed_address()
         super().save(*args, **kwargs)
 
     @property

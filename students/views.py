@@ -163,8 +163,17 @@ class StudentAdmissionView(RoleRequiredMixin, View):
                 "mobile_no": enquiry.mobile_no,
                 "alt_mobile_no": enquiry.alt_mobile_no,
                 "email": enquiry.email,
-                "counsellor": enquiry.assigned_counsellor or request.user,
                 "qualification": enquiry.qualification,
+                "counsellor": enquiry.assigned_counsellor or request.user,
+                "room_or_chawl": enquiry.room_or_chawl,
+                "building_name": enquiry.building_name,
+                "area_or_road": enquiry.area_or_road,
+                "landmark": enquiry.landmark,
+                "town_or_locality": enquiry.town_or_locality,
+                "city": enquiry.city,
+                "state": enquiry.state,
+                "pincode": enquiry.pincode,
+                "address": enquiry.address,
             }
 
         form = StudentAdmissionForm(initial=initial, user=request.user)

@@ -22,6 +22,27 @@
   </div>
 </div>
 
+<div style="border-top:1px solid #e5e7eb; padding-top:10px; margin-top:10px; font-size:0.88rem; line-height:1.55;margin-bottom:20px;">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+    <strong>Address</strong>
+    {% if enquiry.compose_address or enquiry.address %}
+      <button type="button"
+              class="btn btn-outline btn-sm"
+              data-copy-address="{{ enquiry.compose_address|default:enquiry.address }}"
+              onclick="navigator.clipboard?.writeText(this.dataset.copyAddress); this.textContent='Copied!'; setTimeout(() => this.textContent='Copy', 1500);">
+        Copy
+      </button>
+    {% endif %}
+  </div>
+  {% if enquiry.compose_address %}
+    <div>{{ enquiry.compose_address }}</div>
+  {% elif enquiry.address %}
+    <div>{{ enquiry.address }}</div>
+  {% else %}
+    <span class="badge badge-center">No Address Added</span>
+  {% endif %}
+</div>
+
 <div class="card-grid" style="margin-bottom:22px;">
   <!-- Lead Summary -->
   <div class="card">

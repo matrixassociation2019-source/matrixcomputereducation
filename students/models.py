@@ -5,14 +5,14 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Sum
 from django.utils import timezone
-from accounts.models import QualificationChoices, RoleChoices
+from accounts.models import QualificationChoices, RoleChoices,AddressMixin
 from centers.models import Batch, Center
 from courses.models import Course
 from enquiries.models import Enquiry
 from datetime import timedelta
 from django.core.exceptions import ValidationError
 
-class Student(models.Model):
+class Student(AddressMixin, models.Model):
     class Status(models.TextChoices):
         ACTIVE = "ACTIVE", "Active"
         COMPLETED = "COMPLETED", "Completed"
@@ -35,7 +35,6 @@ class Student(models.Model):
     alt_mobile_no = models.CharField(max_length=15, blank=True)
     email = models.EmailField(blank=True)
     date_of_birth = models.DateField(null=True, blank=True)
-    address = models.TextField(blank=True)
     qualification = models.CharField(
         max_length=120,
         choices=QualificationChoices.choices,
@@ -60,19 +59,29 @@ class Student(models.Model):
     status = models.CharField(max_length=15, choices=Status.choices, default=Status.ACTIVE)
 
     # Combined Fee Ledger & Dual Discounts
-    official_fee = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0.00"), validators=[MinValueValidator(0)])
+    official_fee = models.DecimalField(
+        max_digits=10, decimal_places=2, default=Decimal("0.00"), validators=[MinValueValidator(0)]
+    )
     discount_percent = models.DecimalField(
-        max_digits=5, decimal_places=2, default=Decimal("0.00"),
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("0.00"),
         validators=[MinValueValidator(0), MaxValueValidator(100)],
         help_text="Percentage discount (0–100%).",
     )
     discount_cash = models.DecimalField(
-        max_digits=10, decimal_places=2, default=Decimal("0.00"),
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("0.00"),
         validators=[MinValueValidator(0)],
         help_text="Flat cash discount in INR.",
     )
-    final_fee = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0.00"), validators=[MinValueValidator(0)])
-    paid_fee = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0.00"), validators=[MinValueValidator(0)])
+    final_fee = models.DecimalField(
+        max_digits=10, decimal_places=2, default=Decimal("0.00"), validators=[MinValueValidator(0)]
+    )
+    paid_fee = models.DecimalField(
+        max_digits=10, decimal_places=2, default=Decimal("0.00"), validators=[MinValueValidator(0)]
+    )
     is_fee_locked = models.BooleanField(
         default=True,
         help_text="Locked after initial admission. Counsellors must submit a FeeChangeRequest to edit.",
@@ -91,6 +100,7 @@ class Student(models.Model):
 
     def save(self, *args, **kwargs):
         self.final_fee = self.calculate_final_fee()
+        self.sync_composed_address()
         super().save(*args, **kwargs)
 
     def sync_paid_fee(self):
@@ -108,7 +118,6 @@ class Student(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.short_id})"
-
 
 class StudentCourse(models.Model):
     class Status(models.TextChoices):

@@ -11,7 +11,7 @@
     <div>
       <span class="badge badge-global">{{ student.short_id }}</span>
       <h1 class="page-title">{{ student.name }}</h1>
-      <p class="page-subtitle">{{ student.mobile_no }} &bull; Joined {{ student.joining_date|date:"d M Y" }} &bull;  Counsellor: {{ student.counsellor.username|default:"—" }} <br>&bull; Qualification: {{ student.get_qualification_display|default:"—" }}</p>
+      <p class="page-subtitle">Joined {{ student.joining_date|date:"d M Y" }} &bull;  Counsellor: {{ student.counsellor.username|default:"—" }} <br>&bull; Qualification: {{ student.get_qualification_display|default:"—" }}</p>
     </div>
   </div>
   <div class="action-bar">
@@ -29,6 +29,7 @@
     <a href="{% url 'students:student_list' %}" class="btn btn-outline">&larr; All Students</a>
   </div>
 </div>
+
 
 <!-- Fee Summary Cards -->
 <div class="card-grid" style="margin-bottom:22px;">
@@ -59,6 +60,53 @@
         {% endif %}
       {% endif %}
     </div>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:20px;">
+  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
+    <h3 style="margin:0;">Contact &amp; Address</h3>
+    {% if student.compose_address or student.address %}
+      <button type="button"
+              class="btn btn-outline btn-sm"
+              data-copy-address="{{ student.compose_address|default:student.address }}"
+              onclick="navigator.clipboard?.writeText(this.dataset.copyAddress); this.textContent='Copied!'; setTimeout(() => this.textContent='Copy Address', 1500);">
+        Copy Address
+      </button>
+    {% endif %}
+  </div>
+
+  <div class="form-row" style="margin-bottom:10px; font-size:0.88rem;">
+    <div>
+      <strong>Mobile:</strong> {{ student.mobile_no }}
+      {% if student.alt_mobile_no %}<br><small style="color:#4b5563;">Alt: {{ student.alt_mobile_no }}</small>{% endif %}
+    </div>
+    {% if student.email %}
+      <div><strong>Email:</strong> {{ student.email }}</div>
+    {% endif %}
+    {% if student.guardian_name %}
+      <div>
+        <strong>Guardian:</strong> {{ student.guardian_name }}
+        {% if student.guardian_mobile %}<br><small style="color:#4b5563;">{{ student.guardian_mobile }}</small>{% endif %}
+      </div>
+    {% endif %}
+  </div>
+
+  <div style="border-top:1px solid #e5e7eb; padding-top:10px; font-size:0.88rem; line-height:1.55;">
+    <strong style="display:block; margin-bottom:4px;">Address</strong>
+    {% if student.room_or_chawl or student.building_name or student.area_or_road or student.landmark or student.town_or_locality or student.city or student.pincode %}
+      {% if student.room_or_chawl %}<div>{{ student.room_or_chawl }}</div>{% endif %}
+      {% if student.building_name %}<div>{{ student.building_name }}</div>{% endif %}
+      {% if student.area_or_road %}<div>{{ student.area_or_road }}</div>{% endif %}
+      {% if student.landmark %}<div>Near {{ student.landmark }}</div>{% endif %}
+      <div>
+        {% if student.town_or_locality %}{{ student.town_or_locality }}{% if student.city or student.state %}, {% endif %}{% endif %}{% if student.city %}{{ student.city }}{% if student.state %}, {% endif %}{% endif %}{{ student.state }}{% if student.pincode %} - {{ student.pincode }}{% endif %}
+      </div>
+    {% elif student.address %}
+      <div>{{ student.address }}</div>
+    {% else %}
+      <span class="badge badge-center">No Address Added</span>
+    {% endif %}
   </div>
 </div>
 
