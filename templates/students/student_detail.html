@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}{{ student.name }} | Profile{% endblock %}
-
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'students/css/student_details.css' %}">
+{% endblock %}
 {% block content %}
 <div class="page-header">
   <div style="display:flex; align-items:center; gap:14px;">
@@ -64,9 +66,16 @@
 </div>
 
 <div class="card" style="margin-bottom:20px;">
-  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
-    <h3 style="margin:0;">Contact &amp; Address</h3>
-    {% if student.compose_address or student.address %}
+  <!-- Header: Title + Lead Source Pill on Left, Action on Right -->
+  <div class="detail-card-header">
+    <div class="detail-card-title-group">
+      <h3 style="margin:0;">Contact &amp; Address</h3>
+      {% if student.source_detail_display %}
+        <span class="badge badge-cat">{{ student.source_detail_display }}</span>
+      {% endif %}
+    </div>
+
+    {% if student.room_or_chawl or student.building_name or student.area_or_road or student.landmark or student.town_or_locality or student.city or student.pincode or student.address %}
       <button type="button"
               class="btn btn-outline btn-sm"
               data-copy-address="{{ student.compose_address|default:student.address }}"
@@ -76,36 +85,69 @@
     {% endif %}
   </div>
 
-  <div class="form-row" style="margin-bottom:10px; font-size:0.88rem;">
-    <div>
-      <strong>Mobile:</strong> {{ student.mobile_no }}
-      {% if student.alt_mobile_no %}<br><small style="color:#4b5563;">Alt: {{ student.alt_mobile_no }}</small>{% endif %}
+  <!-- Contact & Lead Metadata Grid -->
+  <div class="detail-info-grid">
+    <div class="detail-info-item">
+      <span class="detail-label">Mobile</span>
+      <span class="detail-value">
+        <a href="tel:{{ student.mobile_no }}" class="detail-link">{{ student.mobile_no }}</a>
+        {% if student.alt_mobile_no %}
+          <small class="detail-sub">Alt: {{ student.alt_mobile_no }}</small>
+        {% endif %}
+      </span>
     </div>
+
     {% if student.email %}
-      <div><strong>Email:</strong> {{ student.email }}</div>
+      <div class="detail-info-item">
+        <span class="detail-label">Email</span>
+        <span class="detail-value">
+          <a href="mailto:{{ student.email }}" class="detail-link">{{ student.email }}</a>
+        </span>
+      </div>
     {% endif %}
-    {% if student.guardian_name %}
-      <div>
-        <strong>Guardian:</strong> {{ student.guardian_name }}
-        {% if student.guardian_mobile %}<br><small style="color:#4b5563;">{{ student.guardian_mobile }}</small>{% endif %}
+
+    {% if student.guardian_name or student.guardian_mobile %}
+      <div class="detail-info-item">
+        <span class="detail-label">Guardian</span>
+        <span class="detail-value">
+          {{ student.guardian_name|default:"—" }}
+          {% if student.guardian_mobile %}
+            <small class="detail-sub">{{ student.guardian_mobile }}</small>
+          {% endif %}
+        </span>
+      </div>
+    {% endif %}
+
+    {% if student.source_detail_display %}
+      <div class="detail-info-item">
+        <span class="detail-label">Lead Source</span>
+        <span class="detail-value">{{ student.source_detail_display }}</span>
       </div>
     {% endif %}
   </div>
 
-  <div style="border-top:1px solid #e5e7eb; padding-top:10px; font-size:0.88rem; line-height:1.55;">
-    <strong style="display:block; margin-bottom:4px;">Address</strong>
+  <!-- Structured Address Section -->
+  <div class="detail-address-section">
+    <span class="detail-label">Residential Address</span>
     {% if student.room_or_chawl or student.building_name or student.area_or_road or student.landmark or student.town_or_locality or student.city or student.pincode %}
-      {% if student.room_or_chawl %}<div>{{ student.room_or_chawl }}</div>{% endif %}
-      {% if student.building_name %}<div>{{ student.building_name }}</div>{% endif %}
-      {% if student.area_or_road %}<div>{{ student.area_or_road }}</div>{% endif %}
-      {% if student.landmark %}<div>Near {{ student.landmark }}</div>{% endif %}
-      <div>
-        {% if student.town_or_locality %}{{ student.town_or_locality }}{% if student.city or student.state %}, {% endif %}{% endif %}{% if student.city %}{{ student.city }}{% if student.state %}, {% endif %}{% endif %}{{ student.state }}{% if student.pincode %} - {{ student.pincode }}{% endif %}
+      <div class="detail-address-lines">
+        {% if student.room_or_chawl or student.building_name %}
+          <div>
+            {{ student.room_or_chawl }}{% if student.room_or_chawl and student.building_name %}, {% endif %}{{ student.building_name }}
+          </div>
+        {% endif %}
+        {% if student.area_or_road %}<div>{{ student.area_or_road }}</div>{% endif %}
+        {% if student.landmark %}<div class="detail-sub">Near {{ student.landmark }}</div>{% endif %}
+        <div>
+          {% if student.town_or_locality %}{{ student.town_or_locality }}{% if student.city or student.state %}, {% endif %}{% endif %}{% if student.city %}{{ student.city }}{% if student.state %}, {% endif %}{% endif %}{{ student.state }}{% if student.pincode %} - <strong>{{ student.pincode }}</strong>{% endif %}
+        </div>
       </div>
     {% elif student.address %}
-      <div>{{ student.address }}</div>
+      <div class="detail-address-lines">{{ student.address }}</div>
     {% else %}
-      <span class="badge badge-center">No Address Added</span>
+      <div style="margin-top:4px;">
+        <span class="badge badge-center">No Address Added</span>
+      </div>
     {% endif %}
   </div>
 </div>

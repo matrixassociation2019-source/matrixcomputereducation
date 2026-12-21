@@ -241,4 +241,18 @@ document.addEventListener("DOMContentLoaded", () => {
       refreshAvailableTrainers(scope);
     }
   });
+
+  // Conditional Lead Source Fields on Student Admission & Edit Forms
+  const leadSourceSelect = document.getElementById("id_lead_source");
+  if (leadSourceSelect) {
+    const conditionalBlocks = document.querySelectorAll(".source-conditional");
+    const toggleSourceFields = () => {
+      const selected = leadSourceSelect.value;
+      conditionalBlocks.forEach((block) => {
+        block.style.display = block.dataset.source === selected ? "" : "none";
+      });
+    };
+    leadSourceSelect.addEventListener("change", toggleSourceFields);
+    toggleSourceFields(); // Reveals the right field immediately on Edit / 1-click Conversion
+  }
 });

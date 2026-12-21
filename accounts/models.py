@@ -23,6 +23,20 @@ class QualificationChoices(models.TextChoices):
     WORKING = "WORKING", "Working Professional"
     OTHER = "OTHER", "Other"
 
+class LeadSourceChoices(models.TextChoices):
+    WALK_IN = "WALK_IN", "Walk-in"
+    PULLING = "PULLING", "Pulling"
+    BANNER = "BANNER", "Banner / Hoarding"
+    ROADSHOW = "ROADSHOW", "Roadshow"
+    D2D = "D2D", "D2D (Door-to-Door)"
+    HOUSE_CALL = "HOUSE_CALL", "House Call"
+    CALLING_LEAD = "CALLING_LEAD", "Calling Lead (Telecalling)"
+    INTERNET = "INTERNET", "Internet / Social Media"
+    SEMINAR = "SEMINAR", "School / College Seminar"
+    TRAINER_REFERRAL = "TRAINER_REFERRAL", "Trainer Referral"
+    STUDENT_REFERRAL = "STUDENT_REFERRAL", "Student Referral"
+    OTHER = "OTHER", "Other"
+
 class RoleChoices(models.TextChoices):
     MANAGER = "MANAGER", "Manager"
     COUNSELLOR = "COUNSELLOR", "Counsellor"

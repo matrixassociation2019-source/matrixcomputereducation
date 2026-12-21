@@ -5,10 +5,10 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Sum
 from django.utils import timezone
-from accounts.models import QualificationChoices, RoleChoices,AddressMixin
+from accounts.models import QualificationChoices, RoleChoices,AddressMixin, LeadSourceChoices
+from enquiries.models import Enquiry, Institution, OnlinePlatform
 from centers.models import Batch, Center
 from courses.models import Course
-from enquiries.models import Enquiry
 from datetime import timedelta
 from django.core.exceptions import ValidationError
 
@@ -56,6 +56,38 @@ class Student(AddressMixin, models.Model):
         limit_choices_to={"groups__name": RoleChoices.COUNSELLOR},
     )
     joining_date = models.DateField(default=timezone.localdate)
+    # Source & Attribution Tracking (matches Enquiry)
+    lead_source = models.CharField(
+        max_length=25,
+        choices=LeadSourceChoices.choices,
+        blank=True,
+        default="",
+        help_text="How the student found the institute.",
+    )
+    online_platform = models.ForeignKey(
+        OnlinePlatform,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="students",
+    )
+    institution = models.ForeignKey(
+        Institution,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="students",
+    )
+    referred_by_trainer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="trainer_referred_students",
+        limit_choices_to={"groups__name": RoleChoices.TRAINER},
+    )
+    referred_by_student_name = models.CharField(max_length=150, blank=True, default="")
+    referred_by_student_id = models.CharField(max_length=50, blank=True, default="", help_text="Optional Student ID")
     status = models.CharField(max_length=15, choices=Status.choices, default=Status.ACTIVE)
 
     # Combined Fee Ledger & Dual Discounts
@@ -116,6 +148,20 @@ class Student(AddressMixin, models.Model):
     def short_id(self) -> str:
         return str(self.student_id).split("-")[0].upper()
 
+    @property
+    def source_detail_display(self) -> str:
+        if not self.lead_source:
+            return ""
+        if self.lead_source == LeadSourceChoices.INTERNET and self.online_platform:
+            return f"Internet: {self.online_platform.name}"
+        if self.lead_source == LeadSourceChoices.SEMINAR and self.institution:
+            return f"Seminar: {self.institution.name}"
+        if self.lead_source == LeadSourceChoices.TRAINER_REFERRAL and self.referred_by_trainer:
+            return f"Trainer Ref: {self.referred_by_trainer.get_full_name() or self.referred_by_trainer.username}"
+        if self.lead_source == LeadSourceChoices.STUDENT_REFERRAL and self.referred_by_student_name:
+            sid = f" ({self.referred_by_student_id})" if self.referred_by_student_id else ""
+            return f"Student Ref: {self.referred_by_student_name}{sid}"
+        return self.get_lead_source_display()
     def __str__(self):
         return f"{self.name} ({self.short_id})"
 

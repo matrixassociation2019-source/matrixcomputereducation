@@ -17,6 +17,10 @@
     {% if request.user.is_manager or request.user.is_counsellor %}
   {% if enquiry.status != 'CONVERTED' %}
     <a href="{% url 'students:convert_enquiry' enquiry.pk %}" class="btn btn-primary">Convert to Student</a>
+  {% elif enquiry.converted_student %}
+  <a href="{% url 'students:student_detail' enquiry.converted_student.pk %}" class="btn btn-outline btn-sm">
+    View Student
+  </a>
   {% endif %}
 {% endif %}
   </div>

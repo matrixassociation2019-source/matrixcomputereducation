@@ -2,7 +2,7 @@ import re
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
-from accounts.models import AddressMixin, QualificationChoices, RoleChoices
+from accounts.models import AddressMixin, QualificationChoices, RoleChoices, LeadSourceChoices
 from centers.models import Batch, Center
 from courses.models import Course
 
@@ -51,6 +51,7 @@ class OnlinePlatform(models.Model):
 
 
 class Enquiry(AddressMixin,models.Model):
+    Source = LeadSourceChoices
     class Status(models.TextChoices):
         NEW = "NEW", "New"
         CALLING = "CALLING", "Calling"
@@ -63,15 +64,6 @@ class Enquiry(AddressMixin,models.Model):
         HIGH = "HIGH", "High"
         MEDIUM = "MEDIUM", "Medium"
         LOW = "LOW", "Low"
-
-    class Source(models.TextChoices):
-        WALK_IN = "WALK_IN", "Walk-in"
-        CALLING_LEAD = "CALLING_LEAD", "Calling Lead (Telecalling)"
-        INTERNET = "INTERNET", "Internet / Social Media"
-        SEMINAR = "SEMINAR", "School / College Seminar"
-        TRAINER_REFERRAL = "TRAINER_REFERRAL", "Trainer Referral"
-        STUDENT_REFERRAL = "STUDENT_REFERRAL", "Student Referral"
-        OTHER = "OTHER", "Other"
 
     # Student / Lead Info
     name = models.CharField(max_length=150)
@@ -108,7 +100,7 @@ class Enquiry(AddressMixin,models.Model):
     preferred_batch = models.ForeignKey(Batch, on_delete=models.SET_NULL, null=True, blank=True, related_name="enquiries")
 
     # Source & Attribution Tracking
-    source = models.CharField(max_length=20, choices=Source.choices, default=Source.WALK_IN)
+    source = models.CharField(max_length=25, choices=LeadSourceChoices.choices, default=LeadSourceChoices.WALK_IN)
     online_platform = models.ForeignKey(
         OnlinePlatform, on_delete=models.SET_NULL, null=True, blank=True, related_name="enquiries"
     )

@@ -1,0 +1,42 @@
+<div class="form-row">
+  <div class="form-group">
+    <label class="form-label" for="{{ form.lead_source.id_for_label }}">Lead Source</label>
+    {{ form.lead_source }}
+    <div class="field-error">{{ form.lead_source.errors|striptags }}</div>
+  </div>
+</div>
+
+<div class="form-group source-conditional" data-source="INTERNET" style="display:none;">
+  <label class="form-label" for="{{ form.online_platform.id_for_label }}">
+    Online Platform (Instagram / Facebook / Google)
+  </label>
+  {{ form.online_platform }}
+  <div class="field-error">{{ form.online_platform.errors|striptags }}</div>
+</div>
+
+<div class="form-group source-conditional" data-source="SEMINAR" style="display:none;">
+  <label class="form-label" for="{{ form.institution.id_for_label }}">
+    School / College Name
+  </label>
+  {{ form.institution }}
+  <div class="field-error">{{ form.institution.errors|striptags }}</div>
+</div>
+
+<div class="form-group source-conditional" data-source="TRAINER_REFERRAL" style="display:none;">
+  <label class="form-label" for="{{ form.referred_by_trainer.id_for_label }}">Referred By Trainer</label>
+  {{ form.referred_by_trainer }}
+  <div class="field-error">{{ form.referred_by_trainer.errors|striptags }}</div>
+</div>
+
+<div class="form-row source-conditional" data-source="STUDENT_REFERRAL" style="display:none;">
+  <div class="form-group">
+    <label class="form-label" for="{{ form.referred_by_student_name.id_for_label }}">Referring Student Name</label>
+    {{ form.referred_by_student_name }}
+    <div class="field-error">{{ form.referred_by_student_name.errors|striptags }}</div>
+  </div>
+  <div class="form-group">
+    <label class="form-label" for="{{ form.referred_by_student_id.id_for_label }}">Referring Student ID (Optional)</label>
+    {{ form.referred_by_student_id }}
+    <div class="field-error">{{ form.referred_by_student_id.errors|striptags }}</div>
+  </div>
+</div>

@@ -165,6 +165,7 @@ class StudentAdmissionView(RoleRequiredMixin, View):
                 "email": enquiry.email,
                 "qualification": enquiry.qualification,
                 "counsellor": enquiry.assigned_counsellor or request.user,
+                # AddressMixin fields
                 "room_or_chawl": enquiry.room_or_chawl,
                 "building_name": enquiry.building_name,
                 "area_or_road": enquiry.area_or_road,
@@ -174,6 +175,13 @@ class StudentAdmissionView(RoleRequiredMixin, View):
                 "state": enquiry.state,
                 "pincode": enquiry.pincode,
                 "address": enquiry.address,
+                # Lead source & conditional attribution
+                "lead_source": enquiry.source,
+                "online_platform": enquiry.online_platform_id,
+                "institution": enquiry.institution_id,
+                "referred_by_trainer": enquiry.referred_by_trainer_id,
+                "referred_by_student_name": enquiry.referred_by_student_name,
+                "referred_by_student_id": enquiry.referred_by_student_id,
             }
 
         form = StudentAdmissionForm(initial=initial, user=request.user)
@@ -194,8 +202,20 @@ class StudentAdmissionView(RoleRequiredMixin, View):
 
     @transaction.atomic
     def post(self, request, enquiry_pk=None):
-        enquiry = get_object_or_404(Enquiry, pk=enquiry_pk) if enquiry_pk else None
-        form = StudentAdmissionForm(request.POST, request.FILES, user=request.user)
+        enquiry = None
+        initial = {}
+        if enquiry_pk:
+            enquiry = get_object_or_404(Enquiry.objects.select_for_update(), pk=enquiry_pk)
+            if hasattr(enquiry, "converted_student"):
+                messages.info(request, "This enquiry is already converted to a student.")
+                return redirect("students:student_detail", pk=enquiry.converted_student.pk)
+            initial = {
+                "online_platform": enquiry.online_platform_id,
+                "institution": enquiry.institution_id,
+                "referred_by_trainer": enquiry.referred_by_trainer_id,
+            }
+
+        form = StudentAdmissionForm(request.POST, request.FILES, initial=initial, user=request.user)
         course_formset = StudentCourseFormSet(request.POST, prefix="courses")
         schedule_formset = InstallmentScheduleFormSet(request.POST, prefix="schedules")
 
@@ -213,6 +233,7 @@ class StudentAdmissionView(RoleRequiredMixin, View):
             ]
             if not valid_courses:
                 form.add_error(None, "Please enroll the student in at least one course.")
+                messages.error(request, "Please enroll the student in at least one course.")
             else:
                 student.official_fee = sum((c.course_fee for c in valid_courses), Decimal("0.00"))
                 student.is_fee_locked = True
@@ -250,12 +271,13 @@ class StudentAdmissionView(RoleRequiredMixin, View):
                     enquiry.status = Enquiry.Status.CONVERTED
                     enquiry.save(update_fields=["status", "updated_at"])
 
+                source_note = f" | Source: {student.source_detail_display}" if student.source_detail_display else ""
                 StudentActivity.objects.create(
                     student=student,
                     actor=request.user,
                     event_type=StudentActivity.EventType.ADMISSION,
                     title="Student Admitted",
-                    detail=f"Courses: {', '.join(c.code for c in valid_courses)} | Final Fee: ₹{student.final_fee}",
+                    detail=f"Courses: {', '.join(c.code for c in valid_courses)} | Final Fee: ₹{student.final_fee}{source_note}",
                 )
 
                 messages.success(request, f"Student {student.name} ({student.short_id}) registered successfully.")

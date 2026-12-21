@@ -1,10 +1,11 @@
 from decimal import Decimal
 from django import forms
 from django.forms import inlineformset_factory
-
-from accounts.models import FeeChangeRequest, RoleChoices, User
+from django.db.models import Q
+from accounts.models import FeeChangeRequest, RoleChoices, User, LeadSourceChoices
 from centers.models import Batch, Center
 from courses.models import Course
+from enquiries.models import Institution, OnlinePlatform
 from .models import (
     CourseExtensionRequest,
     Installment,
@@ -86,8 +87,105 @@ class _ShiftAwareTrainerMixin:
                 self.fields["trainer"].queryset = User.objects.none()
             self.fields["trainer"].empty_label = "Select a batch first"
 
+LEAD_SOURCE_FIELDS = [
+    "lead_source",
+    "online_platform",
+    "institution",
+    "referred_by_trainer",
+    "referred_by_student_name",
+    "referred_by_student_id",
+]
 
-class StudentAdmissionForm(forms.ModelForm):
+LEAD_SOURCE_WIDGETS = {
+    "lead_source": forms.Select(attrs={"class": "form-control"}),
+    "online_platform": forms.Select(attrs={"class": "form-control"}),
+    "institution": forms.Select(attrs={"class": "form-control"}),
+    "referred_by_trainer": forms.Select(attrs={"class": "form-control"}),
+    "referred_by_student_name": forms.TextInput(
+        attrs={"class": "form-control", "placeholder": "Referring student's full name"}
+    ),
+    "referred_by_student_id": forms.TextInput(
+        attrs={"class": "form-control", "placeholder": "Optional Student ID"}
+    ),
+}
+
+
+class _LeadSourceMixin:
+    """
+    Mirrors EnquiryForm's active dropdown querysets and conditional validation.
+    Also keeps an inactive option selectable if an older student/enquiry already uses it.
+    """
+    def _configure_lead_source_fields(self):
+        def _selected_pk(field_name):
+            val = getattr(self.instance, f"{field_name}_id", None) or self.initial.get(field_name)
+            return getattr(val, "pk", val)
+
+        if "referred_by_trainer" in self.fields:
+            tid = _selected_pk("referred_by_trainer")
+            qs = User.objects.filter(groups__name=RoleChoices.TRAINER, is_active=True)
+            if tid:
+                qs = User.objects.filter(Q(groups__name=RoleChoices.TRAINER, is_active=True) | Q(pk=tid))
+            self.fields["referred_by_trainer"].queryset = qs.distinct().order_by("first_name", "username")
+
+        if "online_platform" in self.fields:
+            oid = _selected_pk("online_platform")
+            qs = OnlinePlatform.objects.filter(is_active=True)
+            if oid:
+                qs = OnlinePlatform.objects.filter(Q(is_active=True) | Q(pk=oid))
+            self.fields["online_platform"].queryset = qs.distinct().order_by("name")
+
+        if "institution" in self.fields:
+            iid = _selected_pk("institution")
+            qs = Institution.objects.filter(is_active=True)
+            if iid:
+                qs = Institution.objects.filter(Q(is_active=True) | Q(pk=iid))
+            self.fields["institution"].queryset = qs.distinct().order_by("name")
+
+    def _clean_lead_source(self, cleaned_data):
+        source = cleaned_data.get("lead_source")
+
+        if source == LeadSourceChoices.INTERNET:
+            if not cleaned_data.get("online_platform"):
+                self.add_error("online_platform", "Select the online platform (e.g., Instagram, Facebook, Google).")
+            cleaned_data["institution"] = None
+            cleaned_data["referred_by_trainer"] = None
+            cleaned_data["referred_by_student_name"] = ""
+            cleaned_data["referred_by_student_id"] = ""
+
+        elif source == LeadSourceChoices.SEMINAR:
+            if not cleaned_data.get("institution"):
+                self.add_error("institution", "Select the School or College where the seminar was held.")
+            cleaned_data["online_platform"] = None
+            cleaned_data["referred_by_trainer"] = None
+            cleaned_data["referred_by_student_name"] = ""
+            cleaned_data["referred_by_student_id"] = ""
+
+        elif source == LeadSourceChoices.TRAINER_REFERRAL:
+            if not cleaned_data.get("referred_by_trainer"):
+                self.add_error("referred_by_trainer", "Select which Trainer referred this student.")
+            cleaned_data["online_platform"] = None
+            cleaned_data["institution"] = None
+            cleaned_data["referred_by_student_name"] = ""
+            cleaned_data["referred_by_student_id"] = ""
+
+        elif source == LeadSourceChoices.STUDENT_REFERRAL:
+            if not cleaned_data.get("referred_by_student_name"):
+                self.add_error("referred_by_student_name", "Enter the referring student's name.")
+            cleaned_data["online_platform"] = None
+            cleaned_data["institution"] = None
+            cleaned_data["referred_by_trainer"] = None
+
+        else:
+            # Walk-in, Pulling, Banner, Roadshow, D2D, House Call, Calling Lead, Other, or blank
+            cleaned_data["online_platform"] = None
+            cleaned_data["institution"] = None
+            cleaned_data["referred_by_trainer"] = None
+            cleaned_data["referred_by_student_name"] = ""
+            cleaned_data["referred_by_student_id"] = ""
+
+        return cleaned_data
+
+class StudentAdmissionForm(_LeadSourceMixin,forms.ModelForm):
     # Optional first payment collected at the time of admission
     initial_payment_amount = forms.DecimalField(
         max_digits=10,
@@ -132,7 +230,8 @@ class StudentAdmissionForm(forms.ModelForm):
             "town_or_locality",
             "city",
             "state",
-            "pincode"
+            "pincode",
+            *LEAD_SOURCE_FIELDS
         ]
         widgets = {
             "photo": forms.ClearableFileInput(attrs={"class": "form-control", "accept": "image/*"}),
@@ -165,6 +264,7 @@ class StudentAdmissionForm(forms.ModelForm):
             "state": forms.TextInput(attrs={"class": "form-control", "placeholder": "Maharashtra"}),
             "pincode": forms.TextInput(
                 attrs={"class": "form-control", "placeholder": "e.g., 401305", "maxlength": "10"}),
+            **LEAD_SOURCE_WIDGETS
         }
 
     def __init__(self, *args, user=None, **kwargs):
@@ -175,6 +275,12 @@ class StudentAdmissionForm(forms.ModelForm):
         if user and user.is_counsellor and not user.is_manager:
             self.fields["counsellor"].initial = user
             self.fields["counsellor"].disabled = True
+        self._configure_lead_source_fields()
+
+    def clean(self):
+        cleaned_data = super().clean()
+        cleaned_data = self._clean_lead_source(cleaned_data)
+        return cleaned_data
 
 
 class StudentCourseForm(_ShiftAwareTrainerMixin, forms.ModelForm):
@@ -310,7 +416,7 @@ class FeeChangeRequestCreateForm(forms.ModelForm):
         }
 
 
-class StudentManagerEditForm(forms.ModelForm):
+class StudentManagerEditForm(_LeadSourceMixin,forms.ModelForm):
     class Meta:
         model = Student
         fields = [
@@ -339,6 +445,7 @@ class StudentManagerEditForm(forms.ModelForm):
             "city",
             "state",
             "pincode",
+            *LEAD_SOURCE_FIELDS
         ]
         widgets = {
             "photo": forms.ClearableFileInput(attrs={"class": "form-control", "accept": "image/*"}),
@@ -371,6 +478,7 @@ class StudentManagerEditForm(forms.ModelForm):
             "state": forms.TextInput(attrs={"class": "form-control", "placeholder": "Maharashtra"}),
             "pincode": forms.TextInput(
                 attrs={"class": "form-control", "placeholder": "e.g., 401305", "maxlength": "10"}),
+            **LEAD_SOURCE_WIDGETS
         }
 
     def __init__(self, *args, **kwargs):
@@ -378,6 +486,12 @@ class StudentManagerEditForm(forms.ModelForm):
         self.fields["counsellor"].queryset = User.objects.filter(
             groups__name=RoleChoices.COUNSELLOR, is_active=True
         ).distinct()
+        self._configure_lead_source_fields()
+
+    def clean(self):
+        cleaned_data = super().clean()
+        cleaned_data = self._clean_lead_source(cleaned_data)
+        return cleaned_data
 
 
 class StudentTrainerEditForm(forms.ModelForm):
@@ -404,6 +518,7 @@ class StudentTrainerEditForm(forms.ModelForm):
             "city",
             "state",
             "pincode",
+            *LEAD_SOURCE_FIELDS,
         ]
         widgets = {
             "photo": forms.ClearableFileInput(attrs={"class": "form-control", "accept": "image/*"}),
@@ -430,7 +545,16 @@ class StudentTrainerEditForm(forms.ModelForm):
             "state": forms.TextInput(attrs={"class": "form-control", "placeholder": "Maharashtra"}),
             "pincode": forms.TextInput(
                 attrs={"class": "form-control", "placeholder": "e.g., 401305", "maxlength": "10"}),
+            **LEAD_SOURCE_WIDGETS,
         }
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._configure_lead_source_fields()
+
+        def clean(self):
+            cleaned_data = super().clean()
+            return self._clean_lead_source(cleaned_data)
 
 
 class StudentCounsellorEditForm(StudentTrainerEditForm):

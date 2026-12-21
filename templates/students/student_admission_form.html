@@ -69,6 +69,10 @@
       </div>
     </div>
     <div class="form-row">
+
+   {% include "includes/lead_source_fields.html" %}
+</div>
+    <div class="form-row">
       <div class="form-group"><label class="form-label">Guardian Name</label>{{ form.guardian_name }}</div>
       <div class="form-group"><label class="form-label">Guardian Mobile</label>{{ form.guardian_mobile }}</div>
     </div>
@@ -205,7 +209,7 @@
       </div>
     </template>
   </div>
-
+<input type="hidden" name="enquiry_id" value="{{ enquiry.pk }}">
   <!-- Section C: Combined Fees & Dual Discounts -->
   <div class="card" style="margin-bottom:20px; border-top:4px solid #d32017;">
     <h3 style="margin-bottom:14px;">3. Fee Structure &amp; Initial Payment (Locked After Registration)</h3>
