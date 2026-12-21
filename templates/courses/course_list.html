@@ -5,8 +5,8 @@
 {% block content %}
 <div class="page-header">
   <div>
-    <h1 class="page-title">Course Catalog & Fees</h1>
-    <p class="page-subtitle">Master list of Computer, English, and Commerce courses with base fees.</p>
+    <h1 class="page-title">Course Catalog &amp; Fees</h1>
+    <p class="page-subtitle">Master list of Computer, English, and Commerce courses with working-day durations and base fees.</p>
   </div>
   {% if request.user.is_manager or request.user.is_course_manager %}
     <a href="{% url 'courses:course_create' %}" class="btn btn-primary">+ Add New Course</a>
@@ -23,7 +23,7 @@
   </select>
   <select id="course-exam-filter" class="form-control">
     <option value="all">Exam: All</option>
-    <option value="yes">With Exam & Certificate</option>
+    <option value="yes">With Exam &amp; Certificate</option>
     <option value="no">No Exam</option>
   </select>
 </div>
@@ -55,8 +55,11 @@
             </a>
           </td>
           <td><span class="badge badge-cat">{{ course.category.name }}</span></td>
-          <td>{{ course.duration_display }}</td>
-          <td><strong>₹{{ course.course_fee }}</strong></td>
+          <td style="font-size:0.86rem;">
+            <strong>{{ course.duration_days }} working days</strong><br>
+            <small style="color:#6b7280;">(&approx; {{ course.duration_display }})</small>
+          </td>
+          <td><strong>&#8377;{{ course.course_fee }}</strong></td>
           <td>
             {% if course.has_exam %}
               <span class="badge badge-center">Yes</span>

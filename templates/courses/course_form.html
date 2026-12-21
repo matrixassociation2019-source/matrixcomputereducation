@@ -1,44 +1,63 @@
 {% extends "base.html" %}
-{% load static %}
-{% block title %}{% if object %}Edit Course{% else %}Add Course{% endif %}{% endblock %}
+{% block title %}{% if object %}Edit Course: {{ object.name }}{% else %}Add New Course{% endif %}{% endblock %}
 
 {% block content %}
-<div class="card form-card">
-  <h2 style="margin-bottom:18px;">{% if object %}Edit Course: {{ object.code }}{% else %}Add New Course{% endif %}</h2>
+<div class="card form-card" style="max-width:760px;">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+    <h2 style="margin:0;">{% if object %}Edit Course &mdash; {{ object.code }}{% else %}Add New Course{% endif %}</h2>
+    <a href="{% url 'courses:course_list' %}" class="btn btn-outline btn-sm">&larr; Back to Courses</a>
+  </div>
 
   <form method="post">
     {% csrf_token %}
-    {% if form.non_field_errors %}
-      <div class="alert alert-error">{{ form.non_field_errors|striptags }}</div>
+
+    {% if form.errors %}
+      <div class="alert alert-error" style="margin-bottom:14px;">
+        <strong>Please fix the errors below:</strong>
+        <ul style="margin:6px 0 0 18px; padding:0;">
+          {% for field, errors in form.errors.items %}
+            <li><strong>{{ field }}:</strong> {{ errors|striptags }}</li>
+          {% endfor %}
+        </ul>
+      </div>
     {% endif %}
 
     <div class="form-row">
       <div class="form-group">
-        <label class="form-label" for="{{ form.category.id_for_label }}">Category / Stream</label>
+        <label class="form-label" for="{{ form.category.id_for_label }}">Category / Stream *</label>
         {{ form.category }}
         <div class="field-error">{{ form.category.errors|striptags }}</div>
       </div>
       <div class="form-group">
-        <label class="form-label" for="{{ form.code.id_for_label }}">Course Code</label>
+        <label class="form-label" for="{{ form.code.id_for_label }}">Course Code *</label>
         {{ form.code }}
         <div class="field-error">{{ form.code.errors|striptags }}</div>
       </div>
     </div>
 
     <div class="form-group">
-      <label class="form-label" for="{{ form.name.id_for_label }}">Course Name</label>
+      <label class="form-label" for="{{ form.name.id_for_label }}">Course Name *</label>
       {{ form.name }}
       <div class="field-error">{{ form.name.errors|striptags }}</div>
     </div>
 
     <div class="form-row">
       <div class="form-group">
-        <label class="form-label" for="{{ form.duration_months.id_for_label }}">Duration (Months)</label>
+        <label class="form-label" for="id_duration_days">Duration (Working Days) *</label>
+        {{ form.duration_days }}
+        <small style="color:#6b7280;">Excludes Sundays (26 working days &approx; 1 month)</small>
+        <div class="field-error">{{ form.duration_days.errors|striptags }}</div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="id_duration_months">Duration (Months — Auto)</label>
         {{ form.duration_months }}
+        <small id="duration-hint" style="color:#065f46; font-weight:600;"></small>
         <div class="field-error">{{ form.duration_months.errors|striptags }}</div>
       </div>
+
       <div class="form-group">
-        <label class="form-label" for="{{ form.course_fee.id_for_label }}">Official Course Fee (₹)</label>
+        <label class="form-label" for="{{ form.course_fee.id_for_label }}">Official Course Fee (&#8377;) *</label>
         {{ form.course_fee }}
         <div class="field-error">{{ form.course_fee.errors|striptags }}</div>
       </div>
@@ -47,15 +66,20 @@
     <div class="form-group">
       <label class="form-label" for="{{ form.description.id_for_label }}">Description / Syllabus</label>
       {{ form.description }}
+      <div class="field-error">{{ form.description.errors|striptags }}</div>
     </div>
 
-    <div class="form-row" style="margin-bottom:18px;">
-      <label>{{ form.has_exam }} Requires Exam & Certificate</label>
-      <label>{{ form.is_active }} Course is Active</label>
+    <div style="display:flex; gap:20px; flex-wrap:wrap; margin:12px 0 18px;">
+      <label style="display:inline-flex; align-items:center; gap:6px; font-weight:600; cursor:pointer;">
+        {{ form.has_exam }} Requires Exam &amp; Certificate
+      </label>
+      <label style="display:inline-flex; align-items:center; gap:6px; font-weight:600; cursor:pointer;">
+        {{ form.is_active }} Active Course
+      </label>
     </div>
 
     <div class="action-bar">
-      <button type="submit" class="btn btn-primary">Save Course</button>
+      <button type="submit" class="btn btn-primary">{% if object %}Update Course{% else %}Save Course{% endif %}</button>
       <a href="{% url 'courses:course_list' %}" class="btn btn-outline">Cancel</a>
     </div>
   </form>
@@ -63,5 +87,34 @@
 {% endblock %}
 
 {% block extra_js %}
-  <script src="{% static 'courses/js/courses.js' %}"></script>
+<script>
+  (function () {
+    const daysInput = document.getElementById("id_duration_days");
+    const monthsInput = document.getElementById("id_duration_months");
+    const hintEl = document.getElementById("duration-hint");
+    if (!daysInput || !monthsInput) return;
+
+    const WORKING_DAYS_PER_MONTH = 26;
+
+    function syncMonthsFromDays() {
+      const days = parseInt(daysInput.value, 10);
+      if (!days || days < 1) {
+        if (hintEl) hintEl.textContent = "";
+        return;
+      }
+      const exactMonths = (days / WORKING_DAYS_PER_MONTH).toFixed(1);
+      const roundedMonths = Math.max(1, Math.round(days / WORKING_DAYS_PER_MONTH));
+      monthsInput.value = roundedMonths;
+      if (hintEl) {
+        hintEl.textContent = `${days} working days ≈ ${exactMonths} mo (saved as ${roundedMonths} month${roundedMonths > 1 ? "s" : ""})`;
+      }
+    }
+
+    daysInput.addEventListener("input", syncMonthsFromDays);
+    // Run once on Add page if default 45 is prefilled
+    if (!monthsInput.value || monthsInput.value === "3") {
+      syncMonthsFromDays();
+    }
+  })();
+</script>
 {% endblock %}
