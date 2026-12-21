@@ -12,7 +12,7 @@
     ({{ object.total_working_days|default:object.duration_days }} working days)
   </p>
 
-  <form method="post">
+  <form method="post" data-course-id="{{ object.course_id }}">
     {% csrf_token %}
     {% if request.GET.next %}
       <input type="hidden" name="next" value="{{ request.GET.next }}">

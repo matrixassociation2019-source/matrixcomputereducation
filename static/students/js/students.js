@@ -8,7 +8,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const q = (searchInput?.value || "").trim().toLowerCase();
       const st = statusFilter?.value || "all";
       rows.forEach((row) => {
-        const matchText = row.dataset.search.toLowerCase().includes(q);
+        const matchText = (row.dataset.search || "").toLowerCase().includes(q);
         const matchSt = st === "all" || row.dataset.status === st;
         row.style.display = matchText && matchSt ? "" : "none";
       });
@@ -49,8 +49,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (feeSummaryEl) {
       feeSummaryEl.innerHTML =
-        `Official: <strong>₹${totalOfficial.toFixed(2)}</strong>  |  ` +
-        `Final Fee: <strong style="color:#065f46;">₹${finalFee.toFixed(2)}</strong>  |  ` +
+        `Official: <strong>₹${totalOfficial.toFixed(2)}</strong> &nbsp;|&nbsp; ` +
+        `Final Fee: <strong style="color:#065f46;">₹${finalFee.toFixed(2)}</strong> &nbsp;|&nbsp; ` +
         `Remaining: <strong style="color:#d32017;">₹${remaining.toFixed(2)}</strong>`;
     }
   };
@@ -81,10 +81,8 @@ document.addEventListener("DOMContentLoaded", () => {
       recalculateFees();
     });
   });
-});
 
-
-// 4. Smooth AJAX Month Switching for Student Attendance Calendar
+  // 4. Smooth AJAX Month Switching for Student Attendance Calendar
   const calCard = document.getElementById("attendance-calendar-card");
   if (calCard) {
     calCard.addEventListener("click", async (e) => {
@@ -116,3 +114,123 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     });
   }
+
+  // 5. Live Shift + Course Trainer Dropdown Loader (Admission, Edit & Start Course)
+  const getOrCreateTrainerHint = (trainerSelect) => {
+    let hint = trainerSelect.parentElement?.querySelector(".trainer-filter-hint");
+    if (!hint) {
+      hint = document.createElement("small");
+      hint.className = "trainer-filter-hint";
+      hint.style.cssText = "display:block; margin-top:4px; font-size:0.75rem; color:#4b5563;";
+      trainerSelect.insertAdjacentElement("afterend", hint);
+    }
+    return hint;
+  };
+
+  const setSelectOptions = (selectEl, placeholderText, items, preferredValue) => {
+    selectEl.innerHTML = "";
+    const blankOpt = document.createElement("option");
+    blankOpt.value = "";
+    blankOpt.textContent = placeholderText;
+    selectEl.appendChild(blankOpt);
+
+    items.forEach((t) => {
+      const opt = document.createElement("option");
+      opt.value = String(t.id);
+      opt.textContent = t.label || t.name;
+      selectEl.appendChild(opt);
+    });
+
+    if (preferredValue && items.some((t) => String(t.id) === String(preferredValue))) {
+      selectEl.value = String(preferredValue);
+    } else if (items.length === 1) {
+      selectEl.value = String(items[0].id);
+    } else {
+      selectEl.value = "";
+    }
+  };
+
+  const refreshAvailableTrainers = async (scope) => {
+    if (!scope) return;
+    const batchSelect = scope.querySelector('select[name="batch"], select[name$="-batch"]');
+    const trainerSelect = scope.querySelector('select[name="trainer"], select[name$="-trainer"]');
+    if (!batchSelect || !trainerSelect) return;
+
+    const centerSelect = scope.querySelector('select[name="center"], select[name$="-center"]');
+    const courseSelect = scope.querySelector('select[name="course"], select[name$="-course"]');
+    const courseId = courseSelect
+      ? courseSelect.value
+      : (scope.dataset.courseId || scope.closest("[data-course-id]")?.dataset.courseId || "");
+
+    const hint = getOrCreateTrainerHint(trainerSelect);
+    const reqId = (trainerSelect._reqId || 0) + 1;
+    trainerSelect._reqId = reqId;
+
+    if (!batchSelect.value) {
+      setSelectOptions(trainerSelect, "Select a batch first", [], "");
+      hint.textContent = "";
+      return;
+    }
+
+    const prevVal = trainerSelect.value;
+    const trainersUrl =
+      scope.dataset.trainersUrl ||
+      scope.closest("[data-trainers-url]")?.dataset.trainersUrl ||
+      "/students/api/available-trainers/";
+
+    const params = new URLSearchParams({ batch_id: batchSelect.value });
+    if (centerSelect?.value) params.set("center_id", centerSelect.value);
+    if (courseId) params.set("course_id", courseId);
+
+    hint.style.color = "#4b5563";
+    hint.textContent = "Checking available trainers...";
+
+    try {
+      const res = await fetch(`${trainersUrl}?${params.toString()}`, {
+        headers: { "X-Requested-With": "XMLHttpRequest" },
+      });
+      if (!res.ok) throw new Error("Trainer lookup failed");
+      const data = await res.json();
+
+      // Ignore stale responses if user changed selection again
+      if (trainerSelect._reqId !== reqId) return;
+
+      const trainers = data.trainers || [];
+      if (trainers.length > 0) {
+        setSelectOptions(
+          trainerSelect,
+          "--------- Select Available Trainer ---------",
+          trainers,
+          prevVal
+        );
+        hint.style.color = "#065f46";
+        if (data.course_filtered) {
+          hint.textContent = `Filtered by shift + course (${trainers.length} available).`;
+        } else if (courseId) {
+          hint.textContent = `No trainer mapped to this course yet — showing ${trainers.length} shift-available trainer(s).`;
+        } else {
+          hint.textContent = `${trainers.length} trainer(s) available for this shift.`;
+        }
+      } else {
+        setSelectOptions(trainerSelect, "No trainer is available", [], "");
+        hint.style.color = "#b45309";
+        hint.textContent = data.course_filtered
+          ? "No trainer assigned to this course covers this batch shift."
+          : "No trainer shift covers this batch timing.";
+      }
+    } catch (err) {
+      if (trainerSelect._reqId !== reqId) return;
+      hint.style.color = "#991b1b";
+      hint.textContent = "Could not load available trainers. Please try again.";
+    }
+  };
+
+  document.addEventListener("change", (e) => {
+    const el = e.target;
+    if (el.tagName !== "SELECT" || el.closest(".filter-bar")) return;
+    if (/(^|-)(course|center|batch)$/.test(el.name || "")) {
+      const scope = el.closest(".formset-row") || el.closest("form");
+      refreshAvailableTrainers(scope);
+    }
+  });
+});

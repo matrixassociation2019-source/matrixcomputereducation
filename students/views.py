@@ -1,5 +1,4 @@
 from decimal import Decimal
-
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
@@ -40,7 +39,7 @@ from .models import (
     StudentActivity,
     StudentCourse,
 )
-from .utils import get_matching_shifts_for_batch
+from .utils import get_course_assigned_trainer_ids, get_matching_shifts_for_batch
 
 
 def _renumber_student_schedules(student: Student):
@@ -594,8 +593,8 @@ class CourseProgressTrackerView(RoleRequiredMixin, ListView):
                 f |= Q(trainer=user)
             qs = qs.filter(f).distinct()
 
-        status = self.request.GET.get("status") or ""
-        course_id = self.request.GET.get("course") or ""
+        status = (self.request.GET.get("status") or "").strip()
+        raw_course_id = (self.request.GET.get("course") or "").strip()
         q = (self.request.GET.get("q") or "").strip()
 
         if status == "OVERDUE":
@@ -607,8 +606,8 @@ class CourseProgressTrackerView(RoleRequiredMixin, ListView):
         elif status:
             qs = qs.filter(status=status)
 
-        if course_id:
-            qs = qs.filter(course_id=course_id)
+        if raw_course_id.isdigit():
+            qs = qs.filter(course_id=int(raw_course_id))
         if q:
             qs = qs.filter(Q(student__name__icontains=q) | Q(student__mobile_no__icontains=q))
 
@@ -794,23 +793,28 @@ class CourseExtensionReviewView(RoleRequiredMixin, View):
 
 class AvailableTrainersAPIView(LoginRequiredMixin, View):
     """
-    GET /students/api/available-trainers/?batch_id=<id>&center_id=<id>
-    Returns JSON list of active faculty whose shift covers the selected batch.
+    GET /students/api/available-trainers/?batch_id=<id>&center_id=<id>&course_id=<id>
+    Returns JSON list of active faculty whose shift covers the selected batch (and center)
+    and who are assigned to teach the selected course (if trainers are mapped to that course).
     """
 
     def get(self, request):
         raw_batch_id = (request.GET.get("batch_id") or "").strip()
         raw_center_id = (request.GET.get("center_id") or "").strip()
+        raw_course_id = (request.GET.get("course_id") or "").strip()
 
         if not raw_batch_id.isdigit():
-            return JsonResponse({"trainers": [], "batch_selected": False})
+            return JsonResponse({"trainers": [], "batch_selected": False, "course_filtered": False})
 
         batch = Batch.objects.filter(pk=int(raw_batch_id)).first()
         if not batch:
-            return JsonResponse({"trainers": [], "batch_selected": False})
+            return JsonResponse({"trainers": [], "batch_selected": False, "course_filtered": False})
 
         center_id = int(raw_center_id) if raw_center_id.isdigit() else None
-        shifts_qs = get_matching_shifts_for_batch(batch, center_id=center_id)
+        course_id = int(raw_course_id) if raw_course_id.isdigit() else None
+        course_filtered = bool(course_id and get_course_assigned_trainer_ids(course_id))
+
+        shifts_qs = get_matching_shifts_for_batch(batch, center_id=center_id, course_id=course_id)
 
         seen = set()
         trainers_data = []
@@ -828,5 +832,6 @@ class AvailableTrainersAPIView(LoginRequiredMixin, View):
 
         return JsonResponse({
             "batch_selected": True,
+            "course_filtered": course_filtered,
             "trainers": trainers_data,
         })

@@ -10,7 +10,7 @@
     {% if object.course.code %}<span class="badge badge-cat">{{ object.course.code }}</span>{% endif %}
   </p>
 
-  <form method="post">
+  <form method="post" data-course-id="{{ object.course_id }}">
     {% csrf_token %}
     {% if form.non_field_errors %}
       <div class="alert alert-error">{{ form.non_field_errors|striptags }}</div>

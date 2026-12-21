@@ -18,7 +18,9 @@ from .utils import get_available_trainers_for_batch
 class _ShiftAwareTrainerMixin:
     """
     Shared mixin for any form with `batch`, `center`, and `trainer`:
-    - Shows only trainers whose active StaffShift covers the selected batch timing.
+    - Shows only trainers whose active StaffShift covers the selected batch timing (and center)
+      AND who are assigned to teach the selected course (via Employee.teaching_courses).
+    - Falls back to shift-available trainers if no trainer is mapped to that course yet.
     - Always keeps `trainer` optional (required=False) so "No trainer is available"
       saves cleanly as None with zero validation errors.
     - Works in both standalone forms and inline formsets (using add_prefix).
@@ -36,23 +38,37 @@ class _ShiftAwareTrainerMixin:
 
         batch_key = self.add_prefix("batch")
         center_key = self.add_prefix("center")
+        course_key = self.add_prefix("course")
 
         raw_batch_id = self.data.get(batch_key) if self.is_bound else getattr(self.instance, "batch_id", None)
         raw_center_id = self.data.get(center_key) if self.is_bound else getattr(self.instance, "center_id", None)
+        if self.is_bound and "course" in self.fields:
+            raw_course_id = self.data.get(course_key)
+        else:
+            raw_course_id = getattr(self.instance, "course_id", None)
 
         batch_id = int(raw_batch_id) if str(raw_batch_id or "").isdigit() else None
         center_id = int(raw_center_id) if str(raw_center_id or "").isdigit() else None
+        course_id = int(raw_course_id) if str(raw_course_id or "").isdigit() else None
 
         if batch_id:
             batch_obj = Batch.objects.filter(pk=batch_id).first()
-            available_qs = get_available_trainers_for_batch(batch_obj, center_id=center_id)
+            available_qs = get_available_trainers_for_batch(
+                batch_obj, center_id=center_id, course_id=course_id
+            )
 
-            # Preserve an already-assigned trainer on existing records if batch wasn't changed
+            # Preserve an already-assigned trainer on existing records if batch & course weren't changed
             if (
                 self.instance
                 and self.instance.pk
                 and self.instance.trainer_id
-                and (not self.is_bound or batch_id == self.instance.batch_id)
+                and (
+                    not self.is_bound
+                    or (
+                        batch_id == self.instance.batch_id
+                        and (not course_id or course_id == self.instance.course_id)
+                    )
+                )
             ):
                 available_qs = (available_qs | User.objects.filter(pk=self.instance.trainer_id)).distinct()
 
@@ -155,7 +171,6 @@ class StudentCourseForm(_ShiftAwareTrainerMixin, forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["course"].queryset = Course.objects.filter(is_active=True)
-
         default_choices = [
             (StudentCourse.Status.ACTIVE, "Ongoing (Start Now)"),
             (StudentCourse.Status.PENDING, "Pending (Start Later)"),
