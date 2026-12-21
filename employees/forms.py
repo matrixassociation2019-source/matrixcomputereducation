@@ -6,6 +6,7 @@ from django.forms import inlineformset_factory
 from accounts.models import RoleChoices, User
 from attendance.models import StaffShift
 from centers.models import Center
+from courses.models import Course
 from .models import Employee
 
 
@@ -47,6 +48,13 @@ class BaseEmployeeForm(forms.ModelForm):
         widget=forms.CheckboxSelectMultiple(),
         help_text="Select one or more roles (e.g., Trainer + Exam Manager).",
     )
+    teaching_courses = forms.ModelMultipleChoiceField(
+        queryset=Course.objects.filter(is_active=True).select_related("category").order_by("category__name", "name"),
+        required=False,
+        widget=forms.CheckboxSelectMultiple(),
+        label="Courses Taught (For Trainers)",
+        help_text="Select all courses this trainer teaches to students.",
+    )
 
     class Meta:
         model = Employee
@@ -64,6 +72,7 @@ class BaseEmployeeForm(forms.ModelForm):
             "emergency_contact_phone",
             "address",
             "notes",
+            "teaching_courses",
         ]
         widgets = {
             "mobile_no": forms.TextInput(attrs={"class": "form-control", "placeholder": "10-digit mobile"}),
@@ -74,7 +83,7 @@ class BaseEmployeeForm(forms.ModelForm):
             "assigned_centers": forms.CheckboxSelectMultiple(),
             "joining_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
             "monthly_salary": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "0"}),
-            "id_proof_note": forms.TextInput(attrs={"class": "form-control", "placeholder": "e.g., Aadhaar ****1234"}),
+            "id_proof_note": forms.TextInput(attrs={"class": "form-control", "placeholder": "e.g., PAN / Govt ID ref"}),
             "emergency_contact_name": forms.TextInput(attrs={"class": "form-control", "placeholder": "Contact person"}),
             "emergency_contact_phone": forms.TextInput(attrs={"class": "form-control", "placeholder": "Phone number"}),
             "address": forms.Textarea(attrs={"class": "form-control", "rows": 2, "placeholder": "Residential address..."}),
@@ -114,6 +123,7 @@ class EmployeeCreateForm(BaseEmployeeForm):
 
     @transaction.atomic
     def save(self, commit=True):
+        selected_roles = self.cleaned_data.get("roles") or []
         user = User.objects.create_user(
             username=self.cleaned_data["username"],
             password=self.cleaned_data["password"],
@@ -121,12 +131,14 @@ class EmployeeCreateForm(BaseEmployeeForm):
             last_name=self.cleaned_data.get("last_name", "").strip(),
             email=self.cleaned_data.get("email", "").strip(),
         )
-        sync_user_roles(user, self.cleaned_data["roles"])
+        sync_user_roles(user, selected_roles)
 
         emp, _ = Employee.objects.get_or_create(user=user)
         selected_centers = list(self.cleaned_data.get("assigned_centers") or [])
+        selected_courses = self.cleaned_data.get("teaching_courses") or []
+
         for field_name in self._meta.fields:
-            if field_name == "assigned_centers":
+            if field_name in ("assigned_centers", "teaching_courses"):
                 continue
             setattr(emp, field_name, self.cleaned_data[field_name])
 
@@ -136,6 +148,10 @@ class EmployeeCreateForm(BaseEmployeeForm):
         if commit:
             emp.save()
             emp.assigned_centers.set(selected_centers)
+            if RoleChoices.TRAINER in selected_roles:
+                emp.teaching_courses.set(selected_courses)
+            else:
+                emp.teaching_courses.clear()
         return emp
 
 
@@ -165,15 +181,21 @@ class EmployeeUpdateForm(BaseEmployeeForm):
         u.last_name = self.cleaned_data.get("last_name", "").strip()
         u.email = self.cleaned_data.get("email", "").strip()
 
+        selected_roles = self.cleaned_data.get("roles") or []
         selected_centers = list(self.cleaned_data.get("assigned_centers") or [])
         if emp.primary_center and emp.primary_center not in selected_centers:
             selected_centers.append(emp.primary_center)
+        selected_courses = self.cleaned_data.get("teaching_courses") or []
 
         if commit:
             u.save()
-            sync_user_roles(u, self.cleaned_data["roles"])
+            sync_user_roles(u, selected_roles)
             emp.save()
             emp.assigned_centers.set(selected_centers)
+            if RoleChoices.TRAINER in selected_roles:
+                emp.teaching_courses.set(selected_courses)
+            else:
+                emp.teaching_courses.clear()
         return emp
 
 

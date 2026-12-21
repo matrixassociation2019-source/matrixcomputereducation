@@ -200,6 +200,24 @@
       </div>
     </div>
 
+    <div style="margin-bottom:14px; padding:10px 12px; background:#f9fafb; border:1px solid #e5e7eb; border-radius:8px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+        <strong style="font-size:0.84rem; color:#374151;">Courses Qualified / Assigned to Teach</strong>
+        <a href="{% url 'employees:employee_edit' emp.pk %}" style="font-size:0.78rem; font-weight:700; color:#1d4ed8; text-decoration:none;">
+          Edit Courses &rarr;
+        </a>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:6px;">
+        {% for c in emp.teaching_courses.all %}
+          <a href="{% url 'courses:course_detail' c.pk %}" class="badge badge-cat" style="text-decoration:none;">
+            [{{ c.code }}] {{ c.name }}
+          </a>
+        {% empty %}
+          <small style="color:#6b7280;">No courses assigned yet. Click "Edit Courses" to assign.</small>
+        {% endfor %}
+      </div>
+    </div>
+
     {% if trainer_panel.active_courses %}
       <div class="table-wrap">
         <table>

@@ -115,6 +115,23 @@
       <div class="field-error">{{ form.roles.errors|striptags }}</div>
     </div>
 
+    <div id="trainer-courses-section" class="form-group" style="display:none; background:#f9fafb; border:1px solid #e5e7eb; border-radius:8px; padding:12px 14px; margin-top:12px;">
+  <label class="form-label" style="margin-bottom:8px;">
+    Courses This Trainer Teaches
+    <small style="font-weight:400; color:#6b7280;">(Shown on Course Detail pages)</small>
+  </label>
+  <div style="display:flex; flex-wrap:wrap; gap:8px;">
+    {% for cb in form.teaching_courses %}
+      <label style="display:inline-flex; align-items:center; gap:6px; padding:5px 10px; background:#fff; border:1px solid #d1d5db; border-radius:6px; font-size:0.82rem; font-weight:600; cursor:pointer;">
+        {{ cb.tag }} {{ cb.choice_label }}
+      </label>
+    {% empty %}
+      <small style="color:#6b7280;">No active courses available yet.</small>
+    {% endfor %}
+  </div>
+  <div class="field-error">{{ form.teaching_courses.errors|striptags }}</div>
+</div>
+
     <!-- 2. EMPLOYMENT & HR DETAILS -->
     <h3 style="font-size:0.95rem; margin:18px 0 10px; padding-bottom:6px; border-bottom:1px solid #e5e7eb;">
       2. Employment &amp; HR Details
@@ -319,6 +336,20 @@
       const card = removeBtn.closest(".shift-card");
       if (card) card.remove();
     });
+  })();
+  (function () {
+    const section = document.getElementById("trainer-courses-section");
+    if (!section) return;
+
+    function toggleTrainerCourses() {
+      const trainerCb = document.querySelector('input[name="roles"][value="TRAINER"]');
+      section.style.display = trainerCb && trainerCb.checked ? "block" : "none";
+    }
+
+    document.addEventListener("change", function (e) {
+      if (e.target.name === "roles") toggleTrainerCourses();
+    });
+    toggleTrainerCourses();
   })();
 </script>
 {% endblock %}

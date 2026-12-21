@@ -70,6 +70,13 @@ class Employee(models.Model):
     emergency_contact_phone = models.CharField(max_length=15, blank=True)
     notes = models.TextField(blank=True)
 
+    teaching_courses = models.ManyToManyField(
+        "courses.Course",
+        blank=True,
+        related_name="assigned_trainers",
+        help_text="Courses this trainer is assigned to teach (used when Employee has the Trainer role).",
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
