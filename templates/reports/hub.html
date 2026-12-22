@@ -26,6 +26,7 @@
       <a href="?months=12" class="btn btn-sm {% if months_count == 12 %}btn-dark{% else %}btn-outline{% endif %}">Last 12 Months</a>
       <a href="{% url 'reports:finance' %}" class="btn btn-primary btn-sm">Open Financial Ledger</a>
       <a href="{% url 'reports:overdue' %}" class="btn btn-outline btn-sm">Overdue Fees</a>
+      <a href="{% url 'reports:monthly_parent_attendance' %}" class="btn btn-outline btn-sm">Send Attendance To parents</a>
     </div>
   {% endif %}
 </div>

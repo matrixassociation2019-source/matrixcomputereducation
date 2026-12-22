@@ -1,11 +1,11 @@
 import json
 import re
+from calendar import month_name
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
-
 from django.conf import settings
-from django.db.models import Sum
+from django.db.models import Q,Sum
 from django.utils import timezone
 
 from accounts.models import RoleChoices, User
@@ -428,3 +428,439 @@ def send_staff_late_auto_alert(timelog: StaffTimeLog):
         target_user=timelog.staff,
         reference_key=resolved["reference_key"],
     )
+
+def get_unmarked_nudge_map(target_date=None) -> dict:
+    """
+    Returns {trainer_id: latest WhatsAppLog} for UNMARKED_ATTENDANCE_NUDGE on target_date.
+    Used to show 'Sent HH:MM' badges and prevent duplicate auto-alerts.
+    """
+    target_date = target_date or timezone.localdate()
+    date_iso = target_date.isoformat()
+    logs = (
+        WhatsAppLog.objects.filter(
+            event_code="UNMARKED_ATTENDANCE_NUDGE",
+            reference_key__endswith=f":{date_iso}",
+            status__in=[WhatsAppLog.Status.OPENED_WAME, WhatsAppLog.Status.SENT],
+        )
+        .select_related("sent_by")
+        .order_by("-sent_at")
+    )
+    nudge_map = {}
+    for log in logs:
+        if log.target_user_id and log.target_user_id not in nudge_map:
+            nudge_map[log.target_user_id] = log
+    return nudge_map
+
+
+def send_unmarked_attendance_alert_to_trainer(
+    trainer: User,
+    *,
+    target_date=None,
+    unmarked_count: int = 0,
+    sent_by=None,
+) -> dict:
+    """
+    Sends the UNMARKED_ATTENDANCE_NUDGE alert to a single trainer.
+    Works in both free `wa_me` mode and `meta_cloud_api` mode.
+    """
+    target_date = target_date or timezone.localdate()
+    if not trainer or unmarked_count <= 0:
+        return {"ok": False, "error": "No unmarked students found for this trainer."}
+
+    ensure_default_templates()
+    tpl = WhatsAppTemplate.objects.filter(
+        event_code="UNMARKED_ATTENDANCE_NUDGE", is_active=True
+    ).first()
+    if not tpl:
+        return {"ok": False, "error": "UNMARKED_ATTENDANCE_NUDGE template is missing or inactive."}
+
+    phone = get_user_phone(trainer)
+    if not phone:
+        return {"ok": False, "error": f"{get_user_display_name(trainer)} has no mobile number saved."}
+
+    ref_key = f"unmarked:{trainer.pk}:{target_date.isoformat()}"
+    resolved = resolve_context_and_recipients(
+        target_user_id=trainer.pk,
+        extra={
+            "unmarked_count": str(unmarked_count),
+            "date": target_date.strftime("%d %b %Y"),
+        },
+    )
+    body = render_template_body(tpl.body, resolved["context"])
+
+    return dispatch_whatsapp(
+        event_code=tpl.event_code,
+        recipient_phone=phone,
+        recipient_name=get_user_display_name(trainer),
+        recipient_type=RecipientType.TRAINER,
+        message_text=body,
+        sent_by=sent_by,
+        template=tpl,
+        target_user=trainer,
+        reference_key=ref_key,
+    )
+
+
+def auto_attendance_alert_for_not_marked_students(
+    target_date=None,
+    *,
+    sent_by=None,
+    skip_already_sent: bool = True,
+    force: bool = False,
+) -> dict:
+    """
+    Mirrors `send_staff_late_auto_alert`:
+    - Background / Cron mode (force=False): runs silently ONLY when
+      WHATSAPP_PROVIDER=meta_cloud_api AND WHATSAPP_AUTO_SEND_UNMARKED_ATTENDANCE=True.
+    - Manager 1-click mode (force=True): runs immediately in meta_cloud_api mode
+      for all trainers with unmarked active students on `target_date`.
+    """
+    from attendance.models import Attendance
+    from students.models import StudentCourse
+
+    target_date = target_date or timezone.localdate()
+    summary = {"sent": 0, "skipped_already_sent": 0, "skipped_no_phone": 0, "failed": 0, "results": []}
+
+    # Skip Sundays (weekly off)
+    if target_date.weekday() == 6:
+        return summary
+
+    if get_provider() != "meta_cloud_api":
+        return summary
+    if not force and not getattr(settings, "WHATSAPP_AUTO_SEND_UNMARKED_ATTENDANCE", False):
+        return summary
+
+    active_qs = (
+        StudentCourse.objects.filter(
+            status=StudentCourse.Status.ACTIVE,
+            student__status=Student.Status.ACTIVE,
+            trainer__isnull=False,
+        )
+        .filter(Q(start_date__isnull=True) | Q(start_date__lte=target_date))
+        .select_related("trainer", "trainer__employee_profile")
+    )
+
+    marked_sc_ids = set(
+        Attendance.objects.filter(date=target_date).values_list("student_course_id", flat=True)
+    )
+
+    # Group unmarked active enrollments by trainer
+    trainer_unmarked = {}
+    for sc in active_qs:
+        if sc.pk in marked_sc_ids:
+            continue
+        entry = trainer_unmarked.setdefault(sc.trainer_id, {"trainer": sc.trainer, "count": 0})
+        entry["count"] += 1
+
+    already_sent_map = get_unmarked_nudge_map(target_date) if skip_already_sent else {}
+
+    for trainer_id, info in trainer_unmarked.items():
+        if skip_already_sent and trainer_id in already_sent_map:
+            summary["skipped_already_sent"] += 1
+            continue
+
+        trainer = info["trainer"]
+        if not normalize_phone(get_user_phone(trainer)):
+            summary["skipped_no_phone"] += 1
+            continue
+
+        res = send_unmarked_attendance_alert_to_trainer(
+            trainer,
+            target_date=target_date,
+            unmarked_count=info["count"],
+            sent_by=sent_by,
+        )
+        summary["results"].append({"trainer_id": trainer_id, **res})
+        if res.get("ok"):
+            summary["sent"] += 1
+        else:
+            summary["failed"] += 1
+
+    return summary
+
+def get_monthly_attendance_log_map(year: int, month: int) -> dict:
+    """
+    Returns {student_id: latest WhatsAppLog} for MONTHLY_ATTENDANCE_PARENT in YYYY-MM.
+    Used to show 'Sent' badges and prevent duplicate monthly dispatches.
+    """
+    ym = f"{year}-{month:02d}"
+    logs = (
+        WhatsAppLog.objects.filter(
+            event_code="MONTHLY_ATTENDANCE_PARENT",
+            reference_key__endswith=f":{ym}",
+            status__in=[WhatsAppLog.Status.OPENED_WAME, WhatsAppLog.Status.SENT],
+        )
+        .select_related("sent_by")
+        .order_by("-sent_at")
+    )
+    sent_map = {}
+    for log in logs:
+        if log.student_id and log.student_id not in sent_map:
+            sent_map[log.student_id] = log
+    return sent_map
+
+
+def get_monthly_parent_attendance_rows(
+    year: int,
+    month: int,
+    *,
+    center_id: str = "",
+    batch_id: str = "",
+    trainer_id: str = "",
+    only_low: bool = False,
+    only_unsent: bool = False,
+    search_q: str = "",
+) -> list:
+    """
+    Builds per-student monthly attendance stats for parent WhatsApp reporting.
+    Deduplicates by distinct date so multi-course students aren't double-counted.
+    """
+    from attendance.models import Attendance
+    from students.models import StudentCourse
+
+    enrollments_qs = (
+        StudentCourse.objects.exclude(status=StudentCourse.Status.DROPPED)
+        .filter(student__status=Student.Status.ACTIVE)
+        .select_related("student", "course", "center", "batch", "trainer")
+    )
+    if center_id:
+        enrollments_qs = enrollments_qs.filter(center_id=center_id)
+    if batch_id:
+        enrollments_qs = enrollments_qs.filter(batch_id=batch_id)
+    if trainer_id:
+        enrollments_qs = enrollments_qs.filter(trainer_id=trainer_id)
+    if search_q:
+        enrollments_qs = enrollments_qs.filter(
+            Q(student__name__icontains=search_q)
+            | Q(student__mobile_no__icontains=search_q)
+            | Q(student__guardian_name__icontains=search_q)
+            | Q(student__guardian_mobile__icontains=search_q)
+        )
+
+    student_map = {}
+    sc_ids = []
+    for sc in enrollments_qs.order_by("student__name", "course__code"):
+        sc_ids.append(sc.pk)
+        entry = student_map.setdefault(
+            sc.student_id,
+            {
+                "student": sc.student,
+                "courses": [],
+                "centers": [],
+                "batches": [],
+                "day_statuses": {},  # {date: set(status_codes)}
+            },
+        )
+        if sc.course and sc.course.code not in entry["courses"]:
+            entry["courses"].append(sc.course.code)
+        if sc.center and sc.center.name not in entry["centers"]:
+            entry["centers"].append(sc.center.name)
+        if sc.batch and sc.batch.name not in entry["batches"]:
+            entry["batches"].append(sc.batch.name)
+
+    if not student_map:
+        return []
+
+    att_qs = Attendance.objects.filter(
+        student_course_id__in=sc_ids,
+        date__year=year,
+        date__month=month,
+    ).values_list("student_course__student_id", "date", "status")
+
+    for st_id, att_date, status in att_qs:
+        entry = student_map.get(st_id)
+        if entry is not None:
+            entry["day_statuses"].setdefault(att_date, set()).add(status)
+
+    sent_map = get_monthly_attendance_log_map(year, month)
+    month_label = f"{month_name[month]} {year}"
+    rows = []
+
+    for st_id, entry in student_map.items():
+        student = entry["student"]
+        present_days = 0
+        late_days = 0
+        absent_days = 0
+        leave_days = 0
+        holiday_days = 0
+
+        # Priority per distinct date: PRESENT/LATE > ABSENT > LEAVE > HOLIDAY
+        for statuses in entry["day_statuses"].values():
+            if Attendance.Status.PRESENT in statuses or Attendance.Status.LATE in statuses:
+                present_days += 1
+                if Attendance.Status.LATE in statuses and Attendance.Status.PRESENT not in statuses:
+                    late_days += 1
+            elif Attendance.Status.ABSENT in statuses:
+                absent_days += 1
+            elif Attendance.Status.LEAVE in statuses:
+                leave_days += 1
+            elif Attendance.Status.HOLIDAY in statuses:
+                holiday_days += 1
+
+        total_days = present_days + absent_days + leave_days
+        attendance_pct = round((present_days / total_days) * 100) if total_days > 0 else 0
+        is_low = total_days > 0 and attendance_pct < 75
+        last_sent = sent_map.get(st_id)
+        guardian_phone_norm = normalize_phone(student.guardian_mobile)
+
+        if only_low and not is_low:
+            continue
+        if only_unsent and last_sent is not None:
+            continue
+
+        rows.append({
+            "student": student,
+            "student_id": st_id,
+            "courses_display": ", ".join(entry["courses"]) or "—",
+            "center_display": ", ".join(entry["centers"]) or "—",
+            "batch_display": ", ".join(entry["batches"]) or "—",
+            "guardian_name": (student.guardian_name or "").strip() or "Parent",
+            "guardian_mobile": (student.guardian_mobile or "").strip(),
+            "has_guardian_phone": bool(guardian_phone_norm),
+            "present_days": present_days,
+            "late_days": late_days,
+            "absent_days": absent_days,
+            "leave_days": leave_days,
+            "holiday_days": holiday_days,
+            "total_days": total_days,
+            "attendance_pct": attendance_pct,
+            "is_low": is_low,
+            "month_label": month_label,
+            "last_sent": last_sent,
+        })
+
+    # Lowest attendance floats near the top; students with 0 records go to the bottom
+    rows.sort(key=lambda r: (r["total_days"] == 0, r["attendance_pct"], r["student"].name.lower()))
+    return rows
+
+
+def send_monthly_attendance_to_parent(
+    student: Student,
+    *,
+    year: int,
+    month: int,
+    sent_by=None,
+    row_data: dict = None,
+) -> dict:
+    """
+    Sends MONTHLY_ATTENDANCE_PARENT to `student.guardian_mobile`.
+    Works in both free `wa_me` mode and `meta_cloud_api` mode.
+    """
+    if not student:
+        return {"ok": False, "error": "Invalid student."}
+
+    guardian_phone = normalize_phone(student.guardian_mobile)
+    if not guardian_phone:
+        return {
+            "ok": False,
+            "error": f"{student.name} has no Guardian/Parent mobile number saved.",
+        }
+
+    ensure_default_templates()
+    tpl = WhatsAppTemplate.objects.filter(
+        event_code="MONTHLY_ATTENDANCE_PARENT", is_active=True
+    ).first()
+    if not tpl:
+        return {"ok": False, "error": "MONTHLY_ATTENDANCE_PARENT template is missing or inactive."}
+
+    if row_data is None:
+        all_rows = get_monthly_parent_attendance_rows(year, month)
+        row_data = next((r for r in all_rows if r["student_id"] == student.pk), None)
+
+    if not row_data or row_data["total_days"] == 0:
+        return {
+            "ok": False,
+            "error": f"No attendance records found for {student.name} in {month_name[month]} {year}.",
+        }
+
+    attendance_note = (
+        "\nNote: Attendance is below 75%. Kindly encourage regular attendance.\n"
+        if row_data["is_low"]
+        else "\n"
+    )
+    guardian_name = row_data["guardian_name"]
+    month_label = row_data["month_label"]
+    ref_key = f"monthly_att:{student.pk}:{year}-{month:02d}"
+
+    resolved = resolve_context_and_recipients(
+        student_id=student.pk,
+        extra={
+            "guardian_name": guardian_name,
+            "month_label": month_label,
+            "present_days": str(row_data["present_days"]),
+            "late_days": str(row_data["late_days"]),
+            "absent_days": str(row_data["absent_days"]),
+            "leave_days": str(row_data["leave_days"]),
+            "total_days": str(row_data["total_days"]),
+            "attendance_pct": str(row_data["attendance_pct"]),
+            "attendance_note": attendance_note,
+        },
+    )
+    body = render_template_body(tpl.body, resolved["context"])
+
+    return dispatch_whatsapp(
+        event_code=tpl.event_code,
+        recipient_phone=guardian_phone,
+        recipient_name=f"{guardian_name} (Parent of {student.name})",
+        recipient_type=RecipientType.GUARDIAN,
+        message_text=body,
+        sent_by=sent_by,
+        template=tpl,
+        student=student,
+        reference_key=ref_key,
+    )
+
+
+def auto_send_monthly_parent_attendance(
+    year: int,
+    month: int,
+    *,
+    sent_by=None,
+    skip_already_sent: bool = True,
+    force: bool = False,
+) -> dict:
+    """
+    Bulk monthly parent attendance dispatcher (Meta Cloud API mode).
+    - Cron mode (force=False): runs only when WHATSAPP_PROVIDER=meta_cloud_api
+      and WHATSAPP_AUTO_SEND_MONTHLY_ATTENDANCE=True.
+    - Manager 1-click mode (force=True): sends immediately to all pending parents
+      who have attendance records and a valid guardian_mobile.
+    """
+    summary = {
+        "sent": 0,
+        "skipped_already_sent": 0,
+        "skipped_no_phone": 0,
+        "skipped_no_attendance": 0,
+        "failed": 0,
+    }
+
+    if get_provider() != "meta_cloud_api":
+        return summary
+    if not force and not getattr(settings, "WHATSAPP_AUTO_SEND_MONTHLY_ATTENDANCE", False):
+        return summary
+
+    rows = get_monthly_parent_attendance_rows(year, month)
+    for row in rows:
+        if row["total_days"] == 0:
+            summary["skipped_no_attendance"] += 1
+            continue
+        if skip_already_sent and row["last_sent"] is not None:
+            summary["skipped_already_sent"] += 1
+            continue
+        if not row["has_guardian_phone"]:
+            summary["skipped_no_phone"] += 1
+            continue
+
+        res = send_monthly_attendance_to_parent(
+            row["student"],
+            year=year,
+            month=month,
+            sent_by=sent_by,
+            row_data=row,
+        )
+        if res.get("ok"):
+            summary["sent"] += 1
+        else:
+            summary["failed"] += 1
+
+    return summary

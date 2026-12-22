@@ -1,0 +1,265 @@
+{% extends "base.html" %}
+{% block title %}Monthly Parent Attendance Report{% endblock %}
+
+{% block extra_css %}
+<style>
+  .row-low-att { background:#fef2f2 !important; }
+  .btn-whatsapp { background:#25D366; color:#fff !important; border:1px solid #16a34a; font-weight:600; }
+  .btn-whatsapp:hover { background:#16a34a; color:#fff !important; }
+  .btn-whatsapp:disabled { opacity:0.65; cursor:wait; }
+  .wa-sent-meta { font-size:0.72rem; color:#065f46; margin-top:3px; display:block; }
+  .pct-pill { display:inline-block; padding:3px 8px; border-radius:999px; font-weight:700; font-size:0.78rem; }
+  .pct-good { background:#dcfce7; color:#166534; }
+  .pct-warn { background:#fef3c7; color:#92400e; }
+  .pct-bad { background:#fee2e2; color:#991b1b; }
+  .pct-none { background:#f3f4f6; color:#6b7280; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Monthly Parent Attendance Report</h1>
+    <p class="page-subtitle">
+      Showing <strong>{{ month_label }}</strong> &bull;
+      Send monthly attendance summaries directly to each student's Guardian / Parent WhatsApp.
+    </p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'reports:hub' %}" class="btn btn-outline">&larr; Reports Hub</a>
+    <a href="?month={{ this_ym }}&center={{ selected_center }}&batch={{ selected_batch }}&trainer={{ selected_trainer }}"
+       class="btn btn-sm {% if selected_ym == this_ym %}btn-dark{% else %}btn-outline{% endif %}">This Month</a>
+    <a href="?month={{ last_ym }}&center={{ selected_center }}&batch={{ selected_batch }}&trainer={{ selected_trainer }}"
+       class="btn btn-sm {% if selected_ym == last_ym %}btn-dark{% else %}btn-outline{% endif %}">Last Month</a>
+    <a href="?month={{ selected_ym }}&center={{ selected_center }}&batch={{ selected_batch }}&trainer={{ selected_trainer }}&q={{ search_q|urlencode }}{% if only_low %}&only_low=1{% endif %}{% if only_unsent %}&only_unsent=1{% endif %}&export=csv"
+       class="btn btn-primary">
+      Export CSV
+    </a>
+  </div>
+</div>
+
+<!-- Filter Bar -->
+<form method="get" class="filter-bar" style="align-items:flex-end;">
+  <div>
+    <label class="form-label">Month</label>
+    <input type="month" name="month" value="{{ selected_ym }}" class="form-control">
+  </div>
+  <div>
+    <label class="form-label">Center</label>
+    <select name="center" class="form-control">
+      <option value="">All Centers</option>
+      {% for c in centers %}
+        <option value="{{ c.pk }}" {% if selected_center == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="form-label">Batch</label>
+    <select name="batch" class="form-control">
+      <option value="">All Batches</option>
+      {% for b in batches %}
+        <option value="{{ b.pk }}" {% if selected_batch == b.pk|stringformat:"s" %}selected{% endif %}>{{ b.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="form-label">Trainer</label>
+    <select name="trainer" class="form-control">
+      <option value="">All Trainers</option>
+      {% for t in trainers %}
+        <option value="{{ t.pk }}" {% if selected_trainer == t.pk|stringformat:"s" %}selected{% endif %}>
+          {{ t.get_full_name|default:t.username }}
+        </option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="form-label">Search Student / Parent</label>
+    <input type="text" name="q" value="{{ search_q }}" class="form-control" placeholder="Name or mobile...">
+  </div>
+  <label style="display:flex; align-items:center; gap:6px; font-size:0.84rem; padding-bottom:8px;">
+    <input type="checkbox" name="only_low" value="1" {% if only_low %}checked{% endif %}>
+    Below 75% Only
+  </label>
+  <label style="display:flex; align-items:center; gap:6px; font-size:0.84rem; padding-bottom:8px;">
+    <input type="checkbox" name="only_unsent" value="1" {% if only_unsent %}checked{% endif %}>
+    Unsent Only
+  </label>
+  <button type="submit" class="btn btn-dark">Apply</button>
+  <a href="{% url 'reports:monthly_parent_attendance' %}" class="btn btn-outline">Reset</a>
+</form>
+
+<!-- 5 KPI Summary Cards -->
+<div class="card-grid" style="margin-bottom:22px;">
+  <div class="card" style="border-top:4px solid #2563eb;">
+    <small style="color:#1d4ed8;">Active Students</small>
+    <h2 style="margin-top:4px;">{{ kpis.total_students }}</h2>
+    <small style="color:#6b7280;">Matching current filters</small>
+  </div>
+  <div class="card" style="border-top:4px solid #059669;">
+    <small style="color:#065f46; font-weight:700;">Avg. Attendance</small>
+    <h2 style="margin-top:4px; color:#065f46;">{{ kpis.avg_pct }}%</h2>
+    <small style="color:#4b5563;">Across students with classes</small>
+  </div>
+  <div class="card" style="border-top:4px solid #dc2626;">
+    <small style="color:#991b1b; font-weight:700;">Below 75% Attendance</small>
+    <h2 style="margin-top:4px; color:#dc2626;">{{ kpis.low_attendance }}</h2>
+    <small style="color:#6b7280;">Needs parent follow-up</small>
+  </div>
+  <div class="card" style="border-top:4px solid #d97706;">
+    <small style="color:#92400e;">Missing Guardian Phone</small>
+    <h2 style="margin-top:4px; color:#92400e;">{{ kpis.missing_guardian_phone }}</h2>
+    <small style="color:#6b7280;">Update in Student Profile</small>
+  </div>
+  <div class="card" style="border-top:4px solid #16a34a;">
+    <small style="color:#166534; font-weight:700;">Reports Sent ({{ month_label }})</small>
+    <h2 style="margin-top:4px; color:#166534;">{{ kpis.sent_count }}</h2>
+    <small style="color:#4b5563;">{{ kpis.ready_pending_count }} ready to send</small>
+  </div>
+</div>
+
+<!-- Table Header + Optional Meta Cloud API Bulk Auto-Send -->
+<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+  <div>
+    <h3 style="margin:0;">Student Monthly Attendance &mdash; {{ month_label }}</h3>
+    <small style="color:#4b5563;">
+      Messages use the Manager-editable <strong>Monthly Attendance Report (Parent)</strong> template.
+    </small>
+  </div>
+
+  {% if is_manager and wa_provider == "meta_cloud_api" and kpis.ready_pending_count > 0 %}
+    <form method="post" style="margin:0;" onsubmit="return confirm('Send monthly attendance WhatsApp to all {{ kpis.ready_pending_count }} pending parents?');">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="send_all">
+      <input type="hidden" name="month" value="{{ selected_ym }}">
+      <button type="submit" class="btn btn-whatsapp btn-sm">
+        Auto-Send to All {{ kpis.ready_pending_count }} Pending Parents
+      </button>
+    </form>
+  {% endif %}
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Student &amp; Course</th>
+        <th>Guardian / Parent</th>
+        <th>Present (Late)</th>
+        <th>Absent</th>
+        <th>Leave</th>
+        <th>Attendance %</th>
+        <th>WhatsApp to Parent</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+        <tr class="{% if r.is_low %}row-low-att{% endif %}">
+          <td>
+            <a href="{% url 'students:student_detail' r.student.pk %}" style="font-weight:700; color:#111; text-decoration:none;">
+              {{ r.student.name }}
+            </a>
+            <small style="color:#4b5563;">({{ r.student.short_id }})</small><br>
+            <span class="badge badge-cat">{{ r.courses_display }}</span>
+            <small style="color:#6b7280;">{{ r.center_display }} &bull; {{ r.batch_display }}</small>
+          </td>
+          <td style="font-size:0.86rem;">
+            <strong>{{ r.guardian_name }}</strong><br>
+            {% if r.has_guardian_phone %}
+              <small style="color:#374151;">{{ r.guardian_mobile }}</small>
+            {% else %}
+              <span class="badge badge-inactive">No Guardian Phone</span>
+              <a href="{% url 'students:student_detail' r.student.pk %}" style="font-size:0.75rem; margin-left:4px;">Add &rarr;</a>
+            {% endif %}
+          </td>
+          <td style="color:#065f46;">
+            <strong>{{ r.present_days }}</strong>
+            {% if r.late_days %}<small>({{ r.late_days }} late)</small>{% endif %}
+          </td>
+          <td style="color:#dc2626;"><strong>{{ r.absent_days }}</strong></td>
+          <td>{{ r.leave_days }}</td>
+          <td>
+            {% if r.total_days == 0 %}
+              <span class="pct-pill pct-none">No Records</span>
+            {% elif r.attendance_pct >= 75 %}
+              <span class="pct-pill pct-good">{{ r.attendance_pct }}%</span>
+              <small style="color:#6b7280; display:block;">{{ r.present_days }}/{{ r.total_days }} days</small>
+            {% elif r.attendance_pct >= 50 %}
+              <span class="pct-pill pct-warn">{{ r.attendance_pct }}%</span>
+              <small style="color:#6b7280; display:block;">{{ r.present_days }}/{{ r.total_days }} days</small>
+            {% else %}
+              <span class="pct-pill pct-bad">{{ r.attendance_pct }}%</span>
+              <small style="color:#6b7280; display:block;">{{ r.present_days }}/{{ r.total_days }} days</small>
+            {% endif %}
+          </td>
+          <td>
+            {% if r.total_days == 0 %}
+              <span style="color:#9ca3af; font-size:0.82rem;">No classes marked</span>
+            {% elif not r.has_guardian_phone %}
+              <span class="badge badge-center">Add Phone First</span>
+            {% else %}
+              <button type="button"
+                      class="btn btn-whatsapp btn-sm js-parent-wa-btn"
+                      data-student-id="{{ r.student_id }}"
+                      data-month="{{ selected_ym }}">
+                {% if r.last_sent %}Resend WA{% else %}Send to Parent{% endif %}
+              </button>
+              {% if r.last_sent %}
+                <span class="wa-sent-meta">Sent {{ r.last_sent.sent_at|date:"d M, h:i A" }}</span>
+              {% endif %}
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7">No active students match the selected filters.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<input type="hidden" id="wa-csrf-token" value="{{ csrf_token }}">
+
+<script>
+  (function () {
+    const csrfInput = document.getElementById("wa-csrf-token");
+    document.querySelectorAll(".js-parent-wa-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const originalText = btn.textContent.trim();
+        btn.disabled = true;
+        btn.textContent = "Sending...";
+
+        const formData = new FormData();
+        formData.append("action", "send_one");
+        formData.append("student_id", btn.dataset.studentId);
+        formData.append("month", btn.dataset.month);
+
+        try {
+          const resp = await fetch(window.location.href, {
+            method: "POST",
+            headers: {
+              "X-CSRFToken": csrfInput ? csrfInput.value : "",
+              "X-Requested-With": "XMLHttpRequest",
+            },
+            body: formData,
+          });
+          const result = await resp.json();
+          if (result.ok) {
+            if (result.provider === "wa_me" && result.wa_url) {
+              window.open(result.wa_url, "_blank", "noopener,noreferrer");
+            }
+            window.location.reload();
+          } else {
+            alert(result.error || "Could not send monthly attendance report.");
+            btn.disabled = false;
+            btn.textContent = originalText;
+          }
+        } catch (err) {
+          alert("Network error while sending WhatsApp report.");
+          btn.disabled = false;
+          btn.textContent = originalText;
+        }
+      });
+    });
+  })();
+</script>
+{% endblock %}

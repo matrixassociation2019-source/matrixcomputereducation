@@ -10,6 +10,10 @@
   .row-selected { background:#eff6ff !important; outline:2px solid #2563eb; }
   .trainer-link { font-weight:700; color:#1d4ed8; text-decoration:none; }
   .trainer-link:hover { text-decoration:underline; }
+  .btn-whatsapp { background:#25D366; color:#fff !important; border:1px solid #16a34a; font-weight:600; }
+  .btn-whatsapp:hover { background:#16a34a; color:#fff !important; }
+  .btn-whatsapp:disabled { opacity:0.65; cursor:wait; }
+  .wa-sent-meta { font-size:0.72rem; color:#065f46; margin-top:3px; display:block; }
 </style>
 {% endblock %}
 
@@ -130,15 +134,28 @@
 <!-- Manager View: Trainer Compliance Table (Click Trainer Name to Open Students) -->
 {% if is_manager %}
   <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-    <h3 style="margin:0;">
-      Unmarked Attendance by Trainer
-      {% if trainers_with_unmarked_count > 0 and not is_sunday %}
-        <span class="badge badge-inactive">{{ trainers_with_unmarked_count }} Trainer(s) Pending</span>
-      {% else %}
-        <span class="badge badge-active">All Trainers Up to Date</span>
-      {% endif %}
-    </h3>
-    <small style="color:#4b5563;">Click a trainer's name below to view all their students for {{ selected_date|date:"d M Y" }}.</small>
+    <div>
+      <h3 style="margin:0;">
+        Unmarked Attendance by Trainer
+        {% if trainers_with_unmarked_count > 0 and not is_sunday %}
+          <span class="badge badge-inactive">{{ trainers_with_unmarked_count }} Trainer(s) Pending</span>
+        {% else %}
+          <span class="badge badge-active">All Trainers Up to Date</span>
+        {% endif %}
+      </h3>
+      <small style="color:#4b5563;">Click a trainer's name below to view all their students for {{ selected_date|date:"d M Y" }}.</small>
+    </div>
+
+    {% if wa_provider == "meta_cloud_api" and trainers_with_unmarked_count > 0 and not is_sunday %}
+      <form method="post" style="margin:0;">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="remind_all">
+        <input type="hidden" name="date" value="{{ selected_date|date:'Y-m-d' }}">
+        <button type="submit" class="btn btn-whatsapp btn-sm">
+          Auto-Alert All Pending Trainers
+        </button>
+      </form>
+    {% endif %}
   </div>
 
   <div class="table-wrap" style="margin-bottom:26px;">
@@ -153,6 +170,7 @@
           <th>Holiday</th>
           <th>Unmarked Count</th>
           <th>Status</th>
+          <th>WhatsApp Alert</th>
         </tr>
       </thead>
       <tbody>
@@ -183,9 +201,29 @@
                 <span class="badge badge-active">All Marked</span>
               {% endif %}
             </td>
+            <td>
+              {% if r.unmarked > 0 and not is_sunday and r.trainer_id %}
+                {% if r.has_phone %}
+                  <button type="button"
+                          class="btn btn-whatsapp btn-sm js-trainer-wa-alert"
+                          data-trainer-id="{{ r.trainer_id }}"
+                          data-unmarked-count="{{ r.unmarked }}"
+                          data-date="{{ selected_date|date:'Y-m-d' }}">
+                    {% if r.last_nudge %}Resend WA{% else %}Send WhatsApp{% endif %}
+                  </button>
+                  {% if r.last_nudge %}
+                    <span class="wa-sent-meta">Sent {{ r.last_nudge.sent_at|time:"h:i A" }}</span>
+                  {% endif %}
+                {% else %}
+                  <span class="badge badge-center" title="Add mobile_no in Employee profile">No Phone</span>
+                {% endif %}
+              {% else %}
+                <span style="color:#9ca3af;">&mdash;</span>
+              {% endif %}
+            </td>
           </tr>
         {% empty %}
-          <tr><td colspan="8">No trainers match this filter.</td></tr>
+          <tr><td colspan="9">No trainers match this filter.</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -207,8 +245,17 @@
         </small>
       </div>
 
-      <!-- Quick Status Filter Pills -->
-      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+      <!-- Quick Status Filter Pills + Direct Alert Button -->
+      <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+        {% if is_manager and not is_sunday and selected_trainer_data.unmarked > 0 and selected_trainer_data.trainer_id and selected_trainer_data.has_phone %}
+          <button type="button"
+                  class="btn btn-whatsapp btn-sm js-trainer-wa-alert"
+                  data-trainer-id="{{ selected_trainer_data.trainer_id }}"
+                  data-unmarked-count="{{ selected_trainer_data.unmarked }}"
+                  data-date="{{ selected_date|date:'Y-m-d' }}">
+            {% if selected_trainer_data.last_nudge %}Resend WA Alert{% else %}WhatsApp Alert{% endif %}
+          </button>
+        {% endif %}
         <a href="?date={{ selected_date|date:'Y-m-d' }}&center={{ selected_center }}&batch={{ selected_batch }}&trainer={{ selected_trainer_key }}#trainer-students"
            class="btn btn-sm {% if not student_status_filter %}btn-dark{% else %}btn-outline{% endif %}">All ({{ selected_trainer_data.records|length }})</a>
         <a href="?date={{ selected_date|date:'Y-m-d' }}&center={{ selected_center }}&batch={{ selected_batch }}&trainer={{ selected_trainer_key }}&st_filter=UNMARKED#trainer-students"
@@ -291,6 +338,8 @@
   </div>
 {% endif %}
 
+<input type="hidden" id="wa-csrf-token" value="{{ csrf_token }}">
+
 {{ charts_data|json_script:"att-monitor-charts" }}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <script>
@@ -327,6 +376,48 @@
         }
       });
     }
+
+    // 1-Click Manager WhatsApp Alert Handler (supports both wa_me and meta_cloud_api)
+    const csrfInput = document.getElementById("wa-csrf-token");
+    document.querySelectorAll(".js-trainer-wa-alert").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const originalText = btn.textContent.trim();
+        btn.disabled = true;
+        btn.textContent = "Sending...";
+
+        const formData = new FormData();
+        formData.append("action", "remind_one");
+        formData.append("trainer_id", btn.dataset.trainerId);
+        formData.append("unmarked_count", btn.dataset.unmarkedCount);
+        formData.append("date", btn.dataset.date);
+
+        try {
+          const resp = await fetch(window.location.href, {
+            method: "POST",
+            headers: {
+              "X-CSRFToken": csrfInput ? csrfInput.value : "",
+              "X-Requested-With": "XMLHttpRequest",
+            },
+            body: formData,
+          });
+          const result = await resp.json();
+          if (result.ok) {
+            if (result.provider === "wa_me" && result.wa_url) {
+              window.open(result.wa_url, "_blank", "noopener,noreferrer");
+            }
+            window.location.reload();
+          } else {
+            alert(result.error || "Failed to send WhatsApp alert.");
+            btn.disabled = false;
+            btn.textContent = originalText;
+          }
+        } catch (err) {
+          alert("Network error while sending WhatsApp alert.");
+          btn.disabled = false;
+          btn.textContent = originalText;
+        }
+      });
+    });
   })();
 </script>
 {% endblock %}

@@ -1,22 +1,39 @@
 from datetime import timedelta
+from calendar import month_name
 from django.db.models import Q
 from django.shortcuts import render
 from django.utils import timezone
 from django.views import View
+from django.contrib import messages
+from django.core.exceptions import PermissionDenied
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, redirect
 
 from accounts.mixins import RoleRequiredMixin
-from accounts.models import RoleChoices
+from accounts.models import RoleChoices, User
 from attendance.models import Attendance
 from centers.models import Center
-from students.models import StudentCourse
+from students.models import StudentCourse,Student
 
 from ..utils import build_csv_response, parse_date
+from whatsapp.services import (
+    auto_attendance_alert_for_not_marked_students,
+    get_provider,
+    get_unmarked_nudge_map,
+    get_user_display_name,
+    get_user_phone,
+    normalize_phone,
+    send_unmarked_attendance_alert_to_trainer,
+    auto_send_monthly_parent_attendance,
+    get_monthly_parent_attendance_rows,
+    send_monthly_attendance_to_parent,
+)
 
 
 class DailyAttendanceMonitorView(RoleRequiredMixin, View):
     """
     Daily Attendance Monitor & Unmarked Attendance Tracker.
-    - Manager: Full institute KPIs, trainer compliance table (click trainer -> view students),
+    - Manager: Full institute KPIs, trainer compliance table, 1-click WhatsApp alerts,
       center/batch filters, interactive charts, and CSV export.
     - Trainer: Strictly own students' KPIs, own unmarked alerts pinned at top, and CSV export.
     """
@@ -50,7 +67,7 @@ class DailyAttendanceMonitorView(RoleRequiredMixin, View):
             student__status="ACTIVE",
         ).filter(
             Q(start_date__isnull=True) | Q(start_date__lte=selected_date)
-        ).select_related("student", "course", "trainer", "center", "batch")
+        ).select_related("student", "course", "trainer", "trainer__employee_profile", "center", "batch")
 
         att_qs = Attendance.objects.filter(date=selected_date).select_related(
             "student_course__student",
@@ -105,12 +122,10 @@ class DailyAttendanceMonitorView(RoleRequiredMixin, View):
                 holiday_ids.add(st_id)
 
         came_today_ids = present_only_ids | late_ids
-        # Clean priority so every student lands in one clear bucket on KPI cards
         absent_only_ids = absent_ids - came_today_ids
         leave_only_ids = leave_ids - came_today_ids - absent_only_ids
         holiday_only_ids = holiday_ids - came_today_ids - absent_only_ids - leave_only_ids
 
-        # Unmarked: active enrollments with NO attendance row for selected_date
         unmarked_enrollments = [sc for sc in active_list if sc.pk not in att_by_sc]
         unmarked_student_ids = {sc.student_id for sc in unmarked_enrollments}
 
@@ -137,6 +152,8 @@ class DailyAttendanceMonitorView(RoleRequiredMixin, View):
             return trainer_map.setdefault(
                 key,
                 {
+                    "trainer_obj": trainer_obj,
+                    "trainer_id": trainer_obj.pk if trainer_obj else None,
                     "trainer_key": key,
                     "trainer_name": name,
                     "active_count": 0,
@@ -148,6 +165,8 @@ class DailyAttendanceMonitorView(RoleRequiredMixin, View):
                     "unmarked": 0,
                     "marked": 0,
                     "records": [],
+                    "has_phone": False,
+                    "last_nudge": None,
                 },
             )
 
@@ -229,15 +248,25 @@ class DailyAttendanceMonitorView(RoleRequiredMixin, View):
                 "remarks": att.remarks,
                 "marked_by": (
                     (att.marked_by.get_full_name() or att.marked_by.username)
-                    if att.marked_by
+                    if att and att.marked_by
                     else "—"
                 ),
             })
 
+        # Attach WhatsApp alert availability & last sent timestamp (Manager only)
+        wa_provider = get_provider()
+        if is_manager and not is_sunday:
+            nudge_map = get_unmarked_nudge_map(selected_date)
+            for bucket in trainer_map.values():
+                t_obj = bucket["trainer_obj"]
+                if not t_obj:
+                    continue
+                bucket["has_phone"] = bool(normalize_phone(get_user_phone(t_obj)))
+                bucket["last_nudge"] = nudge_map.get(t_obj.pk)
+
         trainer_rows = list(trainer_map.values())
         if only_unmarked:
             trainer_rows = [r for r in trainer_rows if r["unmarked"] > 0]
-        # Highest unmarked count always floats to the top
         trainer_rows.sort(key=lambda r: (r["unmarked"], r["active_count"]), reverse=True)
 
         trainers_with_unmarked_count = sum(1 for r in trainer_map.values() if r["unmarked"] > 0)
@@ -289,7 +318,6 @@ class DailyAttendanceMonitorView(RoleRequiredMixin, View):
                 ]
                 fname = f"matrix_attendance_{selected_trainer_data['trainer_name'].replace(' ', '_')}_{selected_date}.csv"
             else:
-                # Export all unmarked enrollments across trainers
                 export_rows = []
                 for tr in trainer_rows:
                     for r in tr["records"]:
@@ -350,6 +378,7 @@ class DailyAttendanceMonitorView(RoleRequiredMixin, View):
             self.template_name,
             {
                 "is_manager": is_manager,
+                "wa_provider": wa_provider,
                 "today": today,
                 "yesterday": today - timedelta(days=1),
                 "selected_date": selected_date,
@@ -369,3 +398,250 @@ class DailyAttendanceMonitorView(RoleRequiredMixin, View):
                 "charts_data": charts_data,
             },
         )
+
+    def post(self, request):
+        """Manager triggers single-trainer WhatsApp alert or bulk auto-alert for unmarked students."""
+        if not request.user.is_manager:
+            raise PermissionDenied("Only Managers can send unmarked attendance alerts.")
+
+        action = request.POST.get("action") or "remind_one"
+        selected_date = parse_date(request.POST.get("date"), timezone.localdate())
+        is_ajax = request.headers.get("X-Requested-With") == "XMLHttpRequest"
+
+        if action == "remind_all":
+            summary = auto_attendance_alert_for_not_marked_students(
+                target_date=selected_date,
+                sent_by=request.user,
+                skip_already_sent=True,
+                force=True,
+            )
+            if summary["sent"] > 0:
+                messages.success(
+                    request,
+                    f"Auto-alert sent to {summary['sent']} trainer(s) "
+                    f"(skipped {summary['skipped_already_sent']} already alerted, "
+                    f"{summary['skipped_no_phone']} without phone).",
+                )
+            elif summary["failed"] > 0:
+                messages.error(request, f"Failed to send {summary['failed']} alert(s). Check WhatsApp Logs.")
+            else:
+                messages.info(request, "No new trainers needed an alert for this date.")
+            return redirect(request.get_full_path())
+
+        trainer_id = request.POST.get("trainer_id")
+        unmarked_count = int(request.POST.get("unmarked_count") or 0)
+        trainer = get_object_or_404(User.objects.select_related("employee_profile"), pk=trainer_id)
+
+        result = send_unmarked_attendance_alert_to_trainer(
+            trainer,
+            target_date=selected_date,
+            unmarked_count=unmarked_count,
+            sent_by=request.user,
+        )
+
+        if is_ajax:
+            return JsonResponse(result, status=200 if result.get("ok") else 400)
+
+        if result.get("ok"):
+            if result.get("provider") == "wa_me" and result.get("wa_url"):
+                return redirect(result["wa_url"])
+            messages.success(
+                request,
+                f"WhatsApp attendance alert sent to {get_user_display_name(trainer)}.",
+            )
+        else:
+            messages.error(request, result.get("error") or "Could not send WhatsApp alert.")
+
+        return redirect(request.get_full_path())
+
+def _parse_year_month(raw_ym: str, fallback_date):
+    """Parses 'YYYY-MM' from <input type='month'>; defaults cleanly on invalid input."""
+    if raw_ym:
+        try:
+            y_str, m_str = raw_ym.strip().split("-")
+            y, m = int(y_str), int(m_str)
+            if 2000 <= y <= 2100 and 1 <= m <= 12:
+                return y, m
+        except (ValueError, TypeError):
+            pass
+    return fallback_date.year, fallback_date.month
+
+
+class MonthlyParentAttendanceReportView(RoleRequiredMixin, View):
+    """
+    Monthly Parent Attendance Report & WhatsApp Sender.
+    - Aggregates distinct-date attendance per active student for a selected month.
+    - Sends monthly report directly to `student.guardian_mobile` via WhatsApp.
+    - Supports CSV export and Meta Cloud API bulk auto-send for Managers.
+    """
+    template_name = "reports/monthly_parent_attendance.html"
+    allowed_roles = [RoleChoices.MANAGER, RoleChoices.COUNSELLOR, RoleChoices.BATCH_MANAGER]
+
+    def _default_report_date(self):
+        today = timezone.localdate()
+        # Between the 1st and 5th of a new month, default to the previous month
+        if today.day <= 5:
+            return today.replace(day=1) - timedelta(days=1)
+        return today
+
+    def get(self, request):
+        today = timezone.localdate()
+        prev_month_date = today.replace(day=1) - timedelta(days=1)
+
+        year, month = _parse_year_month(request.GET.get("month"), self._default_report_date())
+        selected_ym = f"{year}-{month:02d}"
+        month_label = f"{month_name[month]} {year}"
+
+        center_id = request.GET.get("center") or ""
+        batch_id = request.GET.get("batch") or ""
+        trainer_id = request.GET.get("trainer") or ""
+        only_low = request.GET.get("only_low") == "1"
+        only_unsent = request.GET.get("only_unsent") == "1"
+        search_q = (request.GET.get("q") or "").strip()
+
+        rows = get_monthly_parent_attendance_rows(
+            year,
+            month,
+            center_id=center_id,
+            batch_id=batch_id,
+            trainer_id=trainer_id,
+            only_low=only_low,
+            only_unsent=only_unsent,
+            search_q=search_q,
+        )
+
+        # Filter-aware CSV Export
+        if request.GET.get("export") == "csv":
+            csv_rows = [
+                [
+                    month_label,
+                    r["student"].short_id,
+                    r["student"].name,
+                    r["courses_display"],
+                    r["guardian_name"],
+                    r["guardian_mobile"] or "Missing",
+                    r["present_days"],
+                    r["late_days"],
+                    r["absent_days"],
+                    r["leave_days"],
+                    r["total_days"],
+                    f"{r['attendance_pct']}%",
+                    (
+                        f"Sent {r['last_sent'].sent_at.strftime('%d %b %I:%M %p')}"
+                        if r["last_sent"]
+                        else "Pending"
+                    ),
+                ]
+                for r in rows
+            ]
+            return build_csv_response(
+                filename=f"matrix_monthly_parent_attendance_{selected_ym}.csv",
+                headers=[
+                    "Month", "Student ID", "Student Name", "Courses", "Guardian Name",
+                    "Guardian Phone", "Present", "Late", "Absent", "Leave",
+                    "Total Classes", "Attendance %", "WhatsApp Status",
+                ],
+                rows=csv_rows,
+            )
+
+        tracked_rows = [r for r in rows if r["total_days"] > 0]
+        avg_pct = (
+            round(sum(r["attendance_pct"] for r in tracked_rows) / len(tracked_rows))
+            if tracked_rows
+            else 0
+        )
+        sent_count = sum(1 for r in rows if r["last_sent"] is not None)
+        ready_pending_count = sum(
+            1 for r in rows if r["total_days"] > 0 and r["has_guardian_phone"] and r["last_sent"] is None
+        )
+
+        kpis = {
+            "total_students": len(rows),
+            "avg_pct": avg_pct,
+            "low_attendance": sum(1 for r in rows if r["is_low"]),
+            "missing_guardian_phone": sum(1 for r in rows if not r["has_guardian_phone"]),
+            "sent_count": sent_count,
+            "ready_pending_count": ready_pending_count,
+        }
+
+        BatchModel = StudentCourse._meta.get_field("batch").related_model
+        batches_qs = BatchModel.objects.all()
+        if hasattr(BatchModel, "is_active"):
+            batches_qs = batches_qs.filter(is_active=True)
+
+        trainers_qs = User.objects.filter(
+            groups__name=RoleChoices.TRAINER, is_active=True
+        ).distinct().order_by("first_name", "username")
+
+        return render(
+            request,
+            self.template_name,
+            {
+                "is_manager": request.user.is_manager,
+                "wa_provider": get_provider(),
+                "selected_ym": selected_ym,
+                "month_label": month_label,
+                "this_ym": f"{today.year}-{today.month:02d}",
+                "last_ym": f"{prev_month_date.year}-{prev_month_date.month:02d}",
+                "centers": Center.objects.filter(is_active=True).order_by("name"),
+                "batches": batches_qs.order_by("name"),
+                "trainers": trainers_qs,
+                "selected_center": center_id,
+                "selected_batch": batch_id,
+                "selected_trainer": trainer_id,
+                "only_low": only_low,
+                "only_unsent": only_unsent,
+                "search_q": search_q,
+                "kpis": kpis,
+                "rows": rows,
+            },
+        )
+
+    def post(self, request):
+        action = request.POST.get("action") or "send_one"
+        year, month = _parse_year_month(request.POST.get("month"), self._default_report_date())
+        is_ajax = request.headers.get("X-Requested-With") == "XMLHttpRequest"
+
+        if action == "send_all":
+            if not request.user.is_manager:
+                raise PermissionDenied("Only Managers can trigger bulk monthly parent WhatsApp sends.")
+            summary = auto_send_monthly_parent_attendance(
+                year,
+                month,
+                sent_by=request.user,
+                skip_already_sent=True,
+                force=True,
+            )
+            if summary["sent"] > 0:
+                messages.success(
+                    request,
+                    f"Sent monthly attendance to {summary['sent']} parent(s) "
+                    f"(skipped {summary['skipped_already_sent']} already sent, "
+                    f"{summary['skipped_no_phone']} without guardian phone, "
+                    f"{summary['skipped_no_attendance']} with no records).",
+                )
+            elif summary["failed"] > 0:
+                messages.error(request, f"Failed to send {summary['failed']} message(s). Check WhatsApp Logs.")
+            else:
+                messages.info(request, "No pending parents to send for this month.")
+            return redirect(request.get_full_path())
+
+        student = get_object_or_404(Student, pk=request.POST.get("student_id"))
+        result = send_monthly_attendance_to_parent(
+            student,
+            year=year,
+            month=month,
+            sent_by=request.user,
+        )
+
+        if is_ajax:
+            return JsonResponse(result, status=200 if result.get("ok") else 400)
+
+        if result.get("ok"):
+            if result.get("provider") == "wa_me" and result.get("wa_url"):
+                return redirect(result["wa_url"])
+            messages.success(request, f"Monthly attendance report sent to {student.name}'s parent.")
+        else:
+            messages.error(request, result.get("error") or "Could not send monthly attendance report.")
+
+        return redirect(request.get_full_path())

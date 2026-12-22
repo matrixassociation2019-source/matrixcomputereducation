@@ -179,6 +179,44 @@ DEFAULT_TEMPLATES = [
         ),
     },
     {
+        "event_code": "MONTHLY_ATTENDANCE_PARENT",
+        "title": "Monthly Attendance Report (Parent)",
+        "category": WhatsAppTemplate.Category.UTILITY,
+        "default_recipient_type": RecipientType.GUARDIAN,
+        "allowed_sender_roles": [
+            RoleChoices.MANAGER,
+            RoleChoices.COUNSELLOR,
+            RoleChoices.BATCH_MANAGER,
+        ],
+        "allowed_recipient_types": [RecipientType.GUARDIAN, RecipientType.STUDENT],
+        "available_variables": [
+            "guardian_name",
+            "student_name",
+            "courses",
+            "month_label",
+            "present_days",
+            "late_days",
+            "absent_days",
+            "leave_days",
+            "total_days",
+            "attendance_pct",
+            "attendance_note",
+            "institute_name",
+        ],
+        "body": (
+            "Dear {guardian_name},\n\n"
+            "Monthly Attendance Report ({month_label}) — {institute_name}\n\n"
+            "Student: {student_name}\n"
+            "Course(s): {courses}\n"
+            "Present: {present_days} day(s) (Late: {late_days})\n"
+            "Absent: {absent_days} day(s) | Leave: {leave_days} day(s)\n"
+            "Overall Attendance: {attendance_pct}% ({present_days}/{total_days} classes)\n"
+            "{attendance_note}"
+            "Thank you for your support.\n"
+            "— {institute_name}"
+        ),
+    },
+    {
         "event_code": "GENERAL_NOTICE",
         "title": "General Staff / Student Notice",
         "category": WhatsAppTemplate.Category.UTILITY,
@@ -263,6 +301,15 @@ PLACEHOLDER_GROUPS = [
             ("monthly_late_total", "Monthly Late Total"),
             ("unmarked_count", "Unmarked Count"),
             ("remarks", "Remarks"),
+            ("guardian_name", "Guardian / Parent Name"),
+            ("month_label", "Report Month (e.g., Dec 2026)"),
+            ("present_days", "Present Days"),
+            ("late_days", "Late Days"),
+            ("absent_days", "Absent Days"),
+            ("leave_days", "Leave Days"),
+            ("total_days", "Total Class Days"),
+            ("attendance_pct", "Attendance %"),
+            ("attendance_note", "Low Attendance Note"),
         ],
     ),
     (

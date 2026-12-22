@@ -1,4 +1,6 @@
 from django.urls import path
+
+from . import views
 from .views import (
     CounsellorPerformanceReportView,
     CoursesBatchesReportView,
@@ -7,7 +9,7 @@ from .views import (
     ReportsHubView,
     StudentMasterReportView,
     TrainerPerformanceReportView,
-    DailyAttendanceMonitorView
+    DailyAttendanceMonitorView,
 )
 
 app_name = "reports"
@@ -21,4 +23,9 @@ urlpatterns = [
     path("counsellors/", CounsellorPerformanceReportView.as_view(), name="counsellors"),
     path("students/", StudentMasterReportView.as_view(), name="students"),
     path("attendance-monitor/", DailyAttendanceMonitorView.as_view(), name="attendance_monitor"),
+    path(
+    "monthly-parent-attendance/",
+    views.attendance_monitor.MonthlyParentAttendanceReportView.as_view(),
+    name="monthly_parent_attendance",
+),
 ]
