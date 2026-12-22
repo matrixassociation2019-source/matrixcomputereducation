@@ -864,3 +864,128 @@ def auto_send_monthly_parent_attendance(
             summary["failed"] += 1
 
     return summary
+
+def _format_batch_with_timing(batch_obj) -> tuple[str, str]:
+    """Returns ('Batch Name (06:00 PM–07:00 PM)', '06:00 PM–07:00 PM') without empty parentheses."""
+    if not batch_obj:
+        return "Unassigned", ""
+    start = getattr(batch_obj, "start_time", None)
+    end = getattr(batch_obj, "end_time", None)
+    if start and end:
+        timing = f"{start.strftime('%I:%M %p')}–{end.strftime('%I:%M %p')}"
+        return f"{batch_obj.name} ({timing})", timing
+    return batch_obj.name, ""
+
+
+def get_batch_transfer_log_map(transfer_ids) -> dict:
+    """
+    Returns {(transfer_id, recipient_type): latest WhatsAppLog} for BATCH_TRANSFER_APPROVED
+    in a single query.
+    """
+    ids = [int(i) for i in transfer_ids if i]
+    if not ids:
+        return {}
+
+    ref_keys = []
+    for tid in ids:
+        ref_keys.append(f"batch_transfer:{tid}:{RecipientType.STUDENT}")
+        ref_keys.append(f"batch_transfer:{tid}:{RecipientType.GUARDIAN}")
+
+    logs = (
+        WhatsAppLog.objects.filter(
+            event_code="BATCH_TRANSFER_APPROVED",
+            reference_key__in=ref_keys,
+            status__in=[WhatsAppLog.Status.OPENED_WAME, WhatsAppLog.Status.SENT],
+        )
+        .select_related("sent_by")
+        .order_by("-sent_at")
+    )
+
+    log_map = {}
+    for log in logs:
+        parts = (log.reference_key or "").split(":")
+        if len(parts) == 3 and parts[1].isdigit():
+            key = (int(parts[1]), parts[2])
+            if key not in log_map:
+                log_map[key] = log
+    return log_map
+
+
+def send_batch_transfer_approved_whatsapp(
+    transfer_req,
+    *,
+    recipient_type: str = RecipientType.STUDENT,
+    sent_by=None,
+) -> dict:
+    """
+    Sends BATCH_TRANSFER_APPROVED notification for an APPROVED BatchTransferRequest
+    to either the Student or Guardian / Parent.
+    """
+    if not transfer_req or transfer_req.status != "APPROVED":
+        return {"ok": False, "error": "WhatsApp notification can only be sent for approved transfers."}
+
+    if recipient_type not in (RecipientType.STUDENT, RecipientType.GUARDIAN):
+        return {"ok": False, "error": "Invalid recipient type."}
+
+    sc = transfer_req.student_course
+    student = sc.student
+
+    if recipient_type == RecipientType.GUARDIAN:
+        raw_phone = student.guardian_mobile
+        if not normalize_phone(raw_phone):
+            return {"ok": False, "error": f"{student.name} has no Guardian/Parent mobile number saved."}
+        guardian_name = (student.guardian_name or "").strip() or "Parent"
+        recipient_name = f"{guardian_name} (Parent of {student.name})"
+    else:
+        raw_phone = student.mobile_no
+        if not normalize_phone(raw_phone):
+            return {"ok": False, "error": f"{student.name} has no valid mobile number saved."}
+        recipient_name = student.name
+
+    ensure_default_templates()
+    tpl = WhatsAppTemplate.objects.filter(
+        event_code="BATCH_TRANSFER_APPROVED", is_active=True
+    ).first()
+    if not tpl:
+        return {"ok": False, "error": "BATCH_TRANSFER_APPROVED template is missing or inactive."}
+
+    from_batch_display, _ = _format_batch_with_timing(transfer_req.from_batch)
+    to_batch_display, to_timing = _format_batch_with_timing(transfer_req.to_batch)
+    trainer_name = (
+        get_user_display_name(transfer_req.to_trainer)
+        if transfer_req.to_trainer
+        else "To be assigned"
+    )
+    effective_date = (
+        timezone.localtime(transfer_req.reviewed_at).strftime("%d %b %Y")
+        if transfer_req.reviewed_at
+        else timezone.localdate().strftime("%d %b %Y")
+    )
+
+    resolved = resolve_context_and_recipients(
+        student_id=student.pk,
+        extra={
+            "courses": sc.course.name,
+            "from_center": transfer_req.from_center.name if transfer_req.from_center else "Unassigned",
+            "from_batch": from_batch_display,
+            "to_center": transfer_req.to_center.name,
+            "to_batch": to_batch_display,
+            "to_batch_timing": to_timing or "As scheduled",
+            "trainer_name": trainer_name,
+            "center_name": transfer_req.to_center.name,
+            "date": effective_date,
+        },
+    )
+    body = render_template_body(tpl.body, resolved["context"])
+
+    return dispatch_whatsapp(
+        event_code=tpl.event_code,
+        recipient_phone=raw_phone,
+        recipient_name=recipient_name,
+        recipient_type=recipient_type,
+        message_text=body,
+        sent_by=sent_by,
+        template=tpl,
+        student=student,
+        reference_key=f"batch_transfer:{transfer_req.pk}:{recipient_type}",
+    )

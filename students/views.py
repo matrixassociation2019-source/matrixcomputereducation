@@ -18,7 +18,13 @@ from centers.models import Batch
 from courses.models import Course
 from enquiries.models import Enquiry
 from exams.models import StudentExam
-from whatsapp.models import WhatsAppLog
+from whatsapp.models import RecipientType, WhatsAppLog
+from whatsapp.services import (
+    get_batch_transfer_log_map,
+    get_provider,
+    normalize_phone,
+    send_batch_transfer_approved_whatsapp,
+)
 
 from .forms import (
     CourseExtensionRequestForm,
@@ -1074,6 +1080,19 @@ class BatchTransferListView(RoleRequiredMixin, ListView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        req_list = list(context["requests"])
+        approved_ids = [r.pk for r in req_list if r.status == BatchTransferRequest.Status.APPROVED]
+        wa_log_map = get_batch_transfer_log_map(approved_ids)
+
+        for r in req_list:
+            st = r.student_course.student
+            r.has_student_phone = bool(normalize_phone(st.mobile_no))
+            r.has_guardian_phone = bool(normalize_phone(st.guardian_mobile))
+            r.student_wa_log = wa_log_map.get((r.pk, RecipientType.STUDENT))
+            r.guardian_wa_log = wa_log_map.get((r.pk, RecipientType.GUARDIAN))
+
+        context["requests"] = req_list
+        context["wa_provider"] = get_provider()
         context["selected_status"] = self.request.GET.get("status", "")
         context["pending_count"] = BatchTransferRequest.objects.filter(
             status=BatchTransferRequest.Status.PENDING
@@ -1149,6 +1168,46 @@ class BatchTransferReviewView(RoleRequiredMixin, View):
             messages.info(request, f"Rejected transfer request for {req.student_course.student.name}.")
 
         return redirect(request.POST.get("next") or "students:batch_transfer_list")
+
+class BatchTransferNotifyView(RoleRequiredMixin, View):
+    """1-click WhatsApp notification to Student or Guardian after Manager approves a transfer."""
+    allowed_roles = [RoleChoices.MANAGER]
+
+    def post(self, request, pk):
+        req = get_object_or_404(
+            BatchTransferRequest.objects.select_related(
+                "student_course__student",
+                "student_course__course",
+                "from_center",
+                "from_batch",
+                "to_center",
+                "to_batch",
+                "to_trainer",
+            ),
+            pk=pk,
+            status=BatchTransferRequest.Status.APPROVED,
+        )
+        recipient_type = (request.POST.get("recipient_type") or RecipientType.STUDENT).strip()
+        result = send_batch_transfer_approved_whatsapp(
+            req,
+            recipient_type=recipient_type,
+            sent_by=request.user,
+        )
+
+        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+            return JsonResponse(result, status=200 if result.get("ok") else 400)
+
+        if result.get("ok"):
+            if result.get("provider") == "wa_me" and result.get("wa_url"):
+                return redirect(result["wa_url"])
+            messages.success(
+                request,
+                f"Sent batch transfer confirmation to {req.student_course.student.name}.",
+            )
+        else:
+            messages.error(request, result.get("error") or "Could not send WhatsApp notification.")
+
+        return redirect("students:batch_transfer_list")
 
 class AvailableTrainersAPIView(LoginRequiredMixin, View):
     """

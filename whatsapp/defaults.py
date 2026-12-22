@@ -137,6 +137,44 @@ DEFAULT_TEMPLATES = [
             "Course: {courses} | Trainer: {trainer_name}."
         ),
     },
+{
+        "event_code": "BATCH_TRANSFER_APPROVED",
+        "title": "Batch / Center Transfer Approved",
+        "category": WhatsAppTemplate.Category.UTILITY,
+        "default_recipient_type": RecipientType.STUDENT,
+        "allowed_sender_roles": [
+            RoleChoices.MANAGER,
+            RoleChoices.BATCH_MANAGER,
+            RoleChoices.COUNSELLOR,
+        ],
+        "allowed_recipient_types": [
+            RecipientType.STUDENT,
+            RecipientType.GUARDIAN,
+            RecipientType.TRAINER,
+        ],
+        "available_variables": [
+            "student_name",
+            "courses",
+            "from_center",
+            "from_batch",
+            "to_center",
+            "to_batch",
+            "to_batch_timing",
+            "trainer_name",
+            "date",
+            "institute_name",
+        ],
+        "body": (
+            "Hello {student_name},\n\n"
+            "Your Center / Batch transfer for {courses} at {institute_name} has been APPROVED.\n\n"
+            "Previous: {from_center} ({from_batch})\n"
+            "New Center: {to_center}\n"
+            "New Batch: {to_batch}\n"
+            "Trainer: {trainer_name}\n\n"
+            "Please attend classes as per your updated schedule.\n"
+            "— {institute_name}"
+        ),
+    },
     {
         "event_code": "COURSE_EXTENSION_ALERT",
         "title": "Course Duration / Extension Notice",
@@ -278,6 +316,11 @@ PLACEHOLDER_GROUPS = [
             ("joining_date", "Joining Date"),
             ("counsellor_name", "Counsellor"),
             ("trainer_name", "Trainer"),
+            ("from_center", "Previous Center"),
+            ("from_batch", "Previous Batch"),
+            ("to_center", "New Center"),
+            ("to_batch", "New Batch"),
+            ("to_batch_timing", "New Batch Timing"),
         ],
     ),
     (

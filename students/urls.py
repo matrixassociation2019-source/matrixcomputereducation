@@ -36,4 +36,5 @@ urlpatterns = [
     path("enrollment/<int:pk>/request-transfer/", views.SubmitBatchTransferView.as_view(), name="request_batch_transfer"),
     path("batch-transfers/", views.BatchTransferListView.as_view(), name="batch_transfer_list"),
     path("batch-transfers/<int:pk>/review/", views.BatchTransferReviewView.as_view(), name="review_batch_transfer"),
+    path("batch-transfers/<int:pk>/notify/", views.BatchTransferNotifyView.as_view(), name="notify_batch_transfer"),
 ]

@@ -1,6 +1,17 @@
 {% extends "base.html" %}
 {% block title %}Batch Transfer Approvals{% endblock %}
 
+{% block extra_css %}
+<style>
+  .btn-whatsapp { background:#25D366; color:#fff !important; border:1px solid #16a34a; font-weight:600; }
+  .btn-whatsapp:hover { background:#16a34a; color:#fff !important; }
+  .btn-whatsapp:disabled { opacity:0.65; cursor:wait; }
+  .wa-notify-group { display:flex; flex-direction:column; gap:6px; margin-top:6px; }
+  .wa-notify-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .wa-sent-meta { font-size:0.72rem; color:#065f46; font-weight:600; }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="page-header">
   <div>
@@ -28,7 +39,7 @@
         <th>Requested By</th>
         <th>Reason</th>
         <th>Status</th>
-        <th>Action</th>
+        <th>Action / Notify</th>
       </tr>
     </thead>
     <tbody>
@@ -77,9 +88,46 @@
                   <button type="submit" name="action" value="reject" class="btn btn-outline btn-sm">Reject</button>
                 </div>
               </form>
+            {% elif req.status == 'APPROVED' %}
+              <small style="color:#4b5563;">
+                Approved by {{ req.reviewed_by.username|default:"—" }}
+                {% if req.reviewed_at %}&bull; {{ req.reviewed_at|date:"d M Y" }}{% endif %}
+              </small>
+              <div class="wa-notify-group">
+                <div class="wa-notify-row">
+                  {% if req.has_student_phone %}
+                    <button type="button"
+                            class="btn btn-whatsapp btn-sm js-transfer-wa-btn"
+                            data-notify-url="{% url 'students:notify_batch_transfer' req.pk %}"
+                            data-recipient-type="STUDENT">
+                      {% if req.student_wa_log %}Resend Student{% else %}WhatsApp Student{% endif %}
+                    </button>
+                    {% if req.student_wa_log %}
+                      <span class="wa-sent-meta">Sent {{ req.student_wa_log.sent_at|date:"d M, h:i A" }}</span>
+                    {% endif %}
+                  {% else %}
+                    <span class="badge badge-center">No Student Phone</span>
+                  {% endif %}
+                </div>
+
+                {% if req.has_guardian_phone %}
+                  <div class="wa-notify-row">
+                    <button type="button"
+                            class="btn btn-outline btn-sm js-transfer-wa-btn"
+                            style="border-color:#16a34a; color:#15803d; font-weight:600;"
+                            data-notify-url="{% url 'students:notify_batch_transfer' req.pk %}"
+                            data-recipient-type="GUARDIAN">
+                      {% if req.guardian_wa_log %}Resend Parent{% else %}WhatsApp Parent{% endif %}
+                    </button>
+                    {% if req.guardian_wa_log %}
+                      <span class="wa-sent-meta">Sent {{ req.guardian_wa_log.sent_at|date:"d M, h:i A" }}</span>
+                    {% endif %}
+                  </div>
+                {% endif %}
+              </div>
             {% else %}
               <small style="color:#4b5563;">
-                Reviewed by {{ req.reviewed_by.username|default:"—" }}<br>
+                Rejected by {{ req.reviewed_by.username|default:"—" }}<br>
                 {% if req.reviewed_at %}{{ req.reviewed_at|date:"d M Y" }}{% endif %}
               </small>
             {% endif %}
@@ -91,4 +139,50 @@
     </tbody>
   </table>
 </div>
+
+<input type="hidden" id="wa-csrf-token" value="{{ csrf_token }}">
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  (function () {
+    const csrfInput = document.getElementById("wa-csrf-token");
+    document.querySelectorAll(".js-transfer-wa-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const originalText = btn.textContent.trim();
+        btn.disabled = true;
+        btn.textContent = "Sending...";
+
+        const formData = new FormData();
+        formData.append("recipient_type", btn.dataset.recipientType);
+
+        try {
+          const resp = await fetch(btn.dataset.notifyUrl, {
+            method: "POST",
+            headers: {
+              "X-CSRFToken": csrfInput ? csrfInput.value : "",
+              "X-Requested-With": "XMLHttpRequest",
+            },
+            body: formData,
+          });
+          const result = await resp.json();
+          if (result.ok) {
+            if (result.provider === "wa_me" && result.wa_url) {
+              window.open(result.wa_url, "_blank", "noopener,noreferrer");
+            }
+            window.location.reload();
+          } else {
+            alert(result.error || "Could not send WhatsApp notification.");
+            btn.disabled = false;
+            btn.textContent = originalText;
+          }
+        } catch (err) {
+          alert("Network error while sending WhatsApp notification.");
+          btn.disabled = false;
+          btn.textContent = originalText;
+        }
+      });
+    });
+  })();
+</script>
 {% endblock %}
