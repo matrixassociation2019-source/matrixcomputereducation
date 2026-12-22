@@ -124,6 +124,26 @@
                     {% endif %}
                   </div>
                 {% endif %}
+
+                {% if req.to_trainer %}
+                  <div class="wa-notify-row">
+                    {% if req.has_trainer_phone %}
+                      <button type="button"
+                              class="btn btn-outline btn-sm js-transfer-wa-btn"
+                              style="border-color:#2563eb; color:#1d4ed8; font-weight:600;"
+                              data-notify-url="{% url 'students:notify_batch_transfer' req.pk %}"
+                              data-recipient-type="TRAINER">
+                        {% if req.trainer_wa_log %}Resend Trainer{% else %}WhatsApp Trainer{% endif %}
+                      </button>
+                      {% if req.trainer_wa_log %}
+                        <span class="wa-sent-meta">Sent {{ req.trainer_wa_log.sent_at|date:"d M, h:i A" }}</span>
+                      {% endif %}
+                    {% else %}
+                      <span class="badge badge-center" title="Add mobile_no in trainer's Employee profile">No Trainer Phone</span>
+                    {% endif %}
+                  </div>
+                {% endif %}
+
               </div>
             {% else %}
               <small style="color:#4b5563;">

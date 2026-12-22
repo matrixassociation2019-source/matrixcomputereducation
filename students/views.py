@@ -22,6 +22,7 @@ from whatsapp.models import RecipientType, WhatsAppLog
 from whatsapp.services import (
     get_batch_transfer_log_map,
     get_provider,
+    get_user_phone,
     normalize_phone,
     send_batch_transfer_approved_whatsapp,
 )
@@ -1070,6 +1071,7 @@ class BatchTransferListView(RoleRequiredMixin, ListView):
             "to_center",
             "to_batch",
             "to_trainer",
+            "to_trainer__employee_profile",
             "requested_by",
             "reviewed_by",
         )
@@ -1088,8 +1090,10 @@ class BatchTransferListView(RoleRequiredMixin, ListView):
             st = r.student_course.student
             r.has_student_phone = bool(normalize_phone(st.mobile_no))
             r.has_guardian_phone = bool(normalize_phone(st.guardian_mobile))
+            r.has_trainer_phone = bool(r.to_trainer and normalize_phone(get_user_phone(r.to_trainer)))
             r.student_wa_log = wa_log_map.get((r.pk, RecipientType.STUDENT))
             r.guardian_wa_log = wa_log_map.get((r.pk, RecipientType.GUARDIAN))
+            r.trainer_wa_log = wa_log_map.get((r.pk, RecipientType.TRAINER))
 
         context["requests"] = req_list
         context["wa_provider"] = get_provider()
@@ -1170,7 +1174,7 @@ class BatchTransferReviewView(RoleRequiredMixin, View):
         return redirect(request.POST.get("next") or "students:batch_transfer_list")
 
 class BatchTransferNotifyView(RoleRequiredMixin, View):
-    """1-click WhatsApp notification to Student or Guardian after Manager approves a transfer."""
+    """1-click WhatsApp notification to Student, Guardian, or New Trainer after Manager approval."""
     allowed_roles = [RoleChoices.MANAGER]
 
     def post(self, request, pk):
@@ -1183,6 +1187,7 @@ class BatchTransferNotifyView(RoleRequiredMixin, View):
                 "to_center",
                 "to_batch",
                 "to_trainer",
+                "to_trainer__employee_profile",
             ),
             pk=pk,
             status=BatchTransferRequest.Status.APPROVED,
@@ -1200,9 +1205,13 @@ class BatchTransferNotifyView(RoleRequiredMixin, View):
         if result.get("ok"):
             if result.get("provider") == "wa_me" and result.get("wa_url"):
                 return redirect(result["wa_url"])
+            target_label = {
+                RecipientType.TRAINER: "new trainer",
+                RecipientType.GUARDIAN: "parent",
+            }.get(recipient_type, "student")
             messages.success(
                 request,
-                f"Sent batch transfer confirmation to {req.student_course.student.name}.",
+                f"Sent batch transfer notification to {target_label} for {req.student_course.student.name}.",
             )
         else:
             messages.error(request, result.get("error") or "Could not send WhatsApp notification.")

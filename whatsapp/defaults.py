@@ -137,7 +137,7 @@ DEFAULT_TEMPLATES = [
             "Course: {courses} | Trainer: {trainer_name}."
         ),
     },
-{
+    {
         "event_code": "BATCH_TRANSFER_APPROVED",
         "title": "Batch / Center Transfer Approved",
         "category": WhatsAppTemplate.Category.UTILITY,
@@ -172,6 +172,45 @@ DEFAULT_TEMPLATES = [
             "New Batch: {to_batch}\n"
             "Trainer: {trainer_name}\n\n"
             "Please attend classes as per your updated schedule.\n"
+            "— {institute_name}"
+        ),
+    },
+    {
+        "event_code": "BATCH_TRANSFER_NEW_TRAINER",
+        "title": "New Student Transferred to Batch (Trainer)",
+        "category": WhatsAppTemplate.Category.UTILITY,
+        "default_recipient_type": RecipientType.TRAINER,
+        "allowed_sender_roles": [
+            RoleChoices.MANAGER,
+            RoleChoices.BATCH_MANAGER,
+            RoleChoices.COUNSELLOR,
+        ],
+        "allowed_recipient_types": [
+            RecipientType.TRAINER,
+            RecipientType.MANAGER,
+        ],
+        "available_variables": [
+            "trainer_name",
+            "student_name",
+            "student_mobile",
+            "courses",
+            "from_center",
+            "from_batch",
+            "to_center",
+            "to_batch",
+            "to_batch_timing",
+            "date",
+            "institute_name",
+        ],
+        "body": (
+            "Hi {trainer_name},\n\n"
+            "A student has been transferred into your batch at {institute_name} (effective {date}):\n\n"
+            "Student: {student_name} ({student_mobile})\n"
+            "Course: {courses}\n"
+            "Center: {to_center}\n"
+            "Batch: {to_batch}\n"
+            "Previous: {from_center} ({from_batch})\n\n"
+            "Please include them in your daily roll-call.\n"
             "— {institute_name}"
         ),
     },
@@ -321,6 +360,7 @@ PLACEHOLDER_GROUPS = [
             ("to_center", "New Center"),
             ("to_batch", "New Batch"),
             ("to_batch_timing", "New Batch Timing"),
+            ("student_mobile", "Student Mobile"),
         ],
     ),
     (

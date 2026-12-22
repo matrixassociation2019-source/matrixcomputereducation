@@ -879,8 +879,8 @@ def _format_batch_with_timing(batch_obj) -> tuple[str, str]:
 
 def get_batch_transfer_log_map(transfer_ids) -> dict:
     """
-    Returns {(transfer_id, recipient_type): latest WhatsAppLog} for BATCH_TRANSFER_APPROVED
-    in a single query.
+    Returns {(transfer_id, recipient_type): latest WhatsAppLog} for Student,
+    Guardian, and New Trainer transfer notifications in a single query.
     """
     ids = [int(i) for i in transfer_ids if i]
     if not ids:
@@ -890,10 +890,11 @@ def get_batch_transfer_log_map(transfer_ids) -> dict:
     for tid in ids:
         ref_keys.append(f"batch_transfer:{tid}:{RecipientType.STUDENT}")
         ref_keys.append(f"batch_transfer:{tid}:{RecipientType.GUARDIAN}")
+        ref_keys.append(f"batch_transfer:{tid}:{RecipientType.TRAINER}")
 
     logs = (
         WhatsAppLog.objects.filter(
-            event_code="BATCH_TRANSFER_APPROVED",
+            event_code__in=("BATCH_TRANSFER_APPROVED", "BATCH_TRANSFER_NEW_TRAINER"),
             reference_key__in=ref_keys,
             status__in=[WhatsAppLog.Status.OPENED_WAME, WhatsAppLog.Status.SENT],
         )
@@ -918,36 +919,53 @@ def send_batch_transfer_approved_whatsapp(
     sent_by=None,
 ) -> dict:
     """
-    Sends BATCH_TRANSFER_APPROVED notification for an APPROVED BatchTransferRequest
-    to either the Student or Guardian / Parent.
+    Sends WhatsApp notification for an APPROVED BatchTransferRequest to:
+    - STUDENT / GUARDIAN: uses BATCH_TRANSFER_APPROVED template
+    - TRAINER: uses BATCH_TRANSFER_NEW_TRAINER template to notify the receiving trainer
     """
     if not transfer_req or transfer_req.status != "APPROVED":
         return {"ok": False, "error": "WhatsApp notification can only be sent for approved transfers."}
 
-    if recipient_type not in (RecipientType.STUDENT, RecipientType.GUARDIAN):
+    if recipient_type not in (RecipientType.STUDENT, RecipientType.GUARDIAN, RecipientType.TRAINER):
         return {"ok": False, "error": "Invalid recipient type."}
 
     sc = transfer_req.student_course
     student = sc.student
+    target_user = None
 
-    if recipient_type == RecipientType.GUARDIAN:
+    if recipient_type == RecipientType.TRAINER:
+        trainer = transfer_req.to_trainer
+        if not trainer:
+            return {"ok": False, "error": "No receiving trainer is assigned to this transfer."}
+        raw_phone = get_user_phone(trainer)
+        if not normalize_phone(raw_phone):
+            return {
+                "ok": False,
+                "error": f"{get_user_display_name(trainer)} has no mobile number saved in Employee profile.",
+            }
+        recipient_name = get_user_display_name(trainer)
+        target_user = trainer
+        event_code = "BATCH_TRANSFER_NEW_TRAINER"
+
+    elif recipient_type == RecipientType.GUARDIAN:
         raw_phone = student.guardian_mobile
         if not normalize_phone(raw_phone):
             return {"ok": False, "error": f"{student.name} has no Guardian/Parent mobile number saved."}
         guardian_name = (student.guardian_name or "").strip() or "Parent"
         recipient_name = f"{guardian_name} (Parent of {student.name})"
+        event_code = "BATCH_TRANSFER_APPROVED"
+
     else:
         raw_phone = student.mobile_no
         if not normalize_phone(raw_phone):
             return {"ok": False, "error": f"{student.name} has no valid mobile number saved."}
         recipient_name = student.name
+        event_code = "BATCH_TRANSFER_APPROVED"
 
     ensure_default_templates()
-    tpl = WhatsAppTemplate.objects.filter(
-        event_code="BATCH_TRANSFER_APPROVED", is_active=True
-    ).first()
+    tpl = WhatsAppTemplate.objects.filter(event_code=event_code, is_active=True).first()
     if not tpl:
-        return {"ok": False, "error": "BATCH_TRANSFER_APPROVED template is missing or inactive."}
+        return {"ok": False, "error": f"{event_code} template is missing or inactive."}
 
     from_batch_display, _ = _format_batch_with_timing(transfer_req.from_batch)
     to_batch_display, to_timing = _format_batch_with_timing(transfer_req.to_batch)
@@ -966,12 +984,14 @@ def send_batch_transfer_approved_whatsapp(
         student_id=student.pk,
         extra={
             "courses": sc.course.name,
+            "student_mobile": student.mobile_no or "—",
             "from_center": transfer_req.from_center.name if transfer_req.from_center else "Unassigned",
             "from_batch": from_batch_display,
             "to_center": transfer_req.to_center.name,
             "to_batch": to_batch_display,
             "to_batch_timing": to_timing or "As scheduled",
             "trainer_name": trainer_name,
+            "employee_name": trainer_name,
             "center_name": transfer_req.to_center.name,
             "date": effective_date,
         },
@@ -987,5 +1007,6 @@ def send_batch_transfer_approved_whatsapp(
         sent_by=sent_by,
         template=tpl,
         student=student,
+        target_user=target_user,
         reference_key=f"batch_transfer:{transfer_req.pk}:{recipient_type}",
     )
