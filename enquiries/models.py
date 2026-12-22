@@ -76,6 +76,13 @@ class Enquiry(AddressMixin,models.Model):
         blank=True,
         default="",
     )
+    receipt_no = models.CharField(
+        max_length=50,
+        blank=True,
+        default="",
+        db_index=True,
+        help_text="Manual receipt / form book number entered by counsellor.",
+    )
     # Strict 1-to-1 Staff Ownership
     assigned_counsellor = models.ForeignKey(
         settings.AUTH_USER_MODEL,

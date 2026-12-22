@@ -231,7 +231,8 @@ class StudentAdmissionForm(_LeadSourceMixin,forms.ModelForm):
             "city",
             "state",
             "pincode",
-            *LEAD_SOURCE_FIELDS
+            *LEAD_SOURCE_FIELDS,
+            "receipt_no"
         ]
         widgets = {
             "photo": forms.ClearableFileInput(attrs={"class": "form-control", "accept": "image/*"}),
@@ -264,7 +265,10 @@ class StudentAdmissionForm(_LeadSourceMixin,forms.ModelForm):
             "state": forms.TextInput(attrs={"class": "form-control", "placeholder": "Maharashtra"}),
             "pincode": forms.TextInput(
                 attrs={"class": "form-control", "placeholder": "e.g., 401305", "maxlength": "10"}),
-            **LEAD_SOURCE_WIDGETS
+            **LEAD_SOURCE_WIDGETS,
+            "receipt_no": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., ADM-1024"}
+            ),
         }
 
     def __init__(self, *args, user=None, **kwargs):
@@ -277,6 +281,8 @@ class StudentAdmissionForm(_LeadSourceMixin,forms.ModelForm):
             self.fields["counsellor"].disabled = True
         self._configure_lead_source_fields()
 
+    def clean_receipt_no(self):
+        return (self.cleaned_data.get("receipt_no") or "").strip().upper()
     def clean(self):
         cleaned_data = super().clean()
         cleaned_data = self._clean_lead_source(cleaned_data)
@@ -445,7 +451,8 @@ class StudentManagerEditForm(_LeadSourceMixin,forms.ModelForm):
             "city",
             "state",
             "pincode",
-            *LEAD_SOURCE_FIELDS
+            *LEAD_SOURCE_FIELDS,
+            "receipt_no"
         ]
         widgets = {
             "photo": forms.ClearableFileInput(attrs={"class": "form-control", "accept": "image/*"}),
@@ -478,7 +485,10 @@ class StudentManagerEditForm(_LeadSourceMixin,forms.ModelForm):
             "state": forms.TextInput(attrs={"class": "form-control", "placeholder": "Maharashtra"}),
             "pincode": forms.TextInput(
                 attrs={"class": "form-control", "placeholder": "e.g., 401305", "maxlength": "10"}),
-            **LEAD_SOURCE_WIDGETS
+            **LEAD_SOURCE_WIDGETS,
+            "receipt_no": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., ADM-1024"}
+            ),
         }
 
     def __init__(self, *args, **kwargs):
@@ -488,6 +498,8 @@ class StudentManagerEditForm(_LeadSourceMixin,forms.ModelForm):
         ).distinct()
         self._configure_lead_source_fields()
 
+    def clean_receipt_no(self):
+        return (self.cleaned_data.get("receipt_no") or "").strip().upper()
     def clean(self):
         cleaned_data = super().clean()
         cleaned_data = self._clean_lead_source(cleaned_data)
@@ -561,9 +573,15 @@ class StudentCounsellorEditForm(StudentTrainerEditForm):
     """Counsellors can edit full student record (including joining date & status), but NOT fees."""
 
     class Meta(StudentTrainerEditForm.Meta):
-        fields = StudentTrainerEditForm.Meta.fields + ["joining_date", "status"]
+        fields = StudentTrainerEditForm.Meta.fields + ["joining_date", "status","receipt_no"]
         widgets = {
             **StudentTrainerEditForm.Meta.widgets,
             "joining_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
             "status": forms.Select(attrs={"class": "form-control"}),
+            "receipt_no": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., ADM-1024"}
+            ),
         }
+
+        def clean_receipt_no(self):
+            return (self.cleaned_data.get("receipt_no") or "").strip().upper()

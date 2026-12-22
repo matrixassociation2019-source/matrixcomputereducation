@@ -4,7 +4,11 @@
 {% block content %}
 <div class="page-header">
   <div>
-    <h1 class="page-title">{{ enquiry.name }}</h1>
+    <h1 class="page-title">{{ enquiry.name }}
+      {% if enquiry.receipt_no %}
+  <span class="badge badge-global">Receipt: {{ enquiry.receipt_no }}</span>
+{% endif %}
+    </h1>
     <p class="page-subtitle">
       Mobile: <strong>{{ enquiry.mobile_no }}</strong>
       {% if enquiry.alt_mobile_no %} • Alt: {{ enquiry.alt_mobile_no }}{% endif %}

@@ -12,6 +12,12 @@
     {% endif %}
     <div>
       <span class="badge badge-global">{{ student.short_id }}</span>
+      {% if student.receipt_no %}
+  <span class="detail-info-item">
+    <span class="detail-label">Enquiry Receipt No.</span>
+    <span class="detail-value">{{ student.receipt_no }}</span>
+  </span>
+{% endif %}
       <h1 class="page-title">{{ student.name }}</h1>
       <p class="page-subtitle">Joined {{ student.joining_date|date:"d M Y" }} &bull;  Counsellor: {{ student.counsellor.username|default:"—" }} <br>&bull; Qualification: {{ student.get_qualification_display|default:"—" }}</p>
     </div>

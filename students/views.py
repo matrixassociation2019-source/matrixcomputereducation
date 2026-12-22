@@ -213,6 +213,7 @@ class StudentAdmissionView(RoleRequiredMixin, View):
                 "online_platform": enquiry.online_platform_id,
                 "institution": enquiry.institution_id,
                 "referred_by_trainer": enquiry.referred_by_trainer_id,
+                "receipt_no": enquiry.receipt_no,
             }
 
         form = StudentAdmissionForm(request.POST, request.FILES, initial=initial, user=request.user)

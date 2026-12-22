@@ -58,6 +58,7 @@ class EnquiryForm(forms.ModelForm):
             "city",
             "state",
             "pincode",
+            "receipt_no"
         ]
         widgets = {
             "name": forms.TextInput(attrs={"class": "form-control"}),
@@ -94,6 +95,9 @@ class EnquiryForm(forms.ModelForm):
             "state": forms.TextInput(attrs={"class": "form-control", "placeholder": "Maharashtra"}),
             "pincode": forms.TextInput(
                 attrs={"class": "form-control", "placeholder": "e.g., 401305", "maxlength": "10"}),
+            "receipt_no": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., REC-1024"}
+            ),
         }
 
     def __init__(self, *args, user=None, **kwargs):
@@ -117,6 +121,11 @@ class EnquiryForm(forms.ModelForm):
             elif user.is_counsellor:
                 self.fields["assigned_counsellor"].initial = user
                 self.fields["assigned_counsellor"].disabled = True
+        if user and not (user.is_manager or user.is_counsellor):
+            self.fields["receipt_no"].disabled = True
+
+    def clean_receipt_no(self):
+        return (self.cleaned_data.get("receipt_no") or "").strip().upper()
 
     def clean(self):
         cleaned_data = super().clean()

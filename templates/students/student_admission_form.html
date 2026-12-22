@@ -233,9 +233,18 @@
         <div class="field-error">{{ form.initial_payment_amount.errors|striptags }}</div>
       </div>
     </div>
+    <div class="form-row">
     <div class="form-group">
       <label class="form-label">Initial Payment Mode</label>{{ form.initial_payment_mode }}
       <div class="field-error">{{ form.initial_payment_mode.errors|striptags }}</div>
+    </div>
+    {% if form.receipt_no %}
+    <div class="form-group">
+      <label class="form-label" for="{{ form.receipt_no.id_for_label }}">Receipt No.</label>
+      {{ form.receipt_no }}
+      <div class="field-error">{{ form.receipt_no.errors|striptags }}</div>
+    </div>
+    {% endif %}
     </div>
     <div id="live-fee-summary" class="live-preview">Select courses to calculate total fee.</div>
   </div>

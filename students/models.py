@@ -41,6 +41,13 @@ class Student(AddressMixin, models.Model):
         blank=True,
         default="",
     )
+    receipt_no = models.CharField(
+        max_length=50,
+        blank=True,
+        default="",
+        db_index=True,
+        help_text="Manual admission receipt number entered by counsellor.",
+    )
 
     # Guardian Details
     guardian_name = models.CharField(max_length=150, blank=True)
