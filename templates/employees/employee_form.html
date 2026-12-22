@@ -316,15 +316,38 @@
 {% block extra_js %}
 <script>
   (function () {
+    const prefix = "{{ shift_formset.prefix }}";
     const container = document.getElementById("shift-rows-container");
     const addBtn = document.getElementById("add-shift-btn");
     const template = document.getElementById("empty-shift-template");
-    const totalFormsInput = document.getElementById("id_{{ shift_formset.prefix }}-TOTAL_FORMS");
+    const totalFormsInput = document.getElementById(`id_${prefix}-TOTAL_FORMS`);
 
     if (!container || !addBtn || !template || !totalFormsInput) return;
 
+    function reindexShiftCards() {
+      const cards = container.querySelectorAll(".shift-card");
+      const nameRegex = new RegExp(`^${prefix}-\\d+-`);
+      const idRegex = new RegExp(`^id_${prefix}-\\d+-`);
+
+      cards.forEach((card, idx) => {
+        card.querySelectorAll("input, select, textarea, label").forEach((el) => {
+          if (el.name && nameRegex.test(el.name)) {
+            el.name = el.name.replace(nameRegex, `${prefix}-${idx}-`);
+          }
+          if (el.id && idRegex.test(el.id)) {
+            el.id = el.id.replace(idRegex, `id_${prefix}-${idx}-`);
+          }
+          if (el.htmlFor && idRegex.test(el.htmlFor)) {
+            el.htmlFor = el.htmlFor.replace(idRegex, `id_${prefix}-${idx}-`);
+          }
+        });
+      });
+
+      totalFormsInput.value = cards.length;
+    }
+
     addBtn.addEventListener("click", function () {
-      const formIdx = parseInt(totalFormsInput.value, 10);
+      const formIdx = container.querySelectorAll(".shift-card").length;
       const html = template.innerHTML.replace(/__prefix__/g, formIdx);
       container.insertAdjacentHTML("beforeend", html);
       totalFormsInput.value = formIdx + 1;
@@ -334,16 +357,24 @@
       const removeBtn = e.target.closest(".remove-shift-row");
       if (!removeBtn) return;
       const card = removeBtn.closest(".shift-card");
-      if (card) card.remove();
+      if (card) {
+        card.remove();
+        reindexShiftCards();
+      }
     });
   })();
+
   (function () {
     const section = document.getElementById("trainer-courses-section");
     if (!section) return;
 
     function toggleTrainerCourses() {
       const trainerCb = document.querySelector('input[name="roles"][value="TRAINER"]');
-      section.style.display = trainerCb && trainerCb.checked ? "block" : "none";
+      const isTrainer = Boolean(trainerCb && trainerCb.checked);
+      section.style.display = isTrainer ? "block" : "none";
+      section.querySelectorAll('input[name="teaching_courses"]').forEach((cb) => {
+        cb.disabled = !isTrainer;
+      });
     }
 
     document.addEventListener("change", function (e) {

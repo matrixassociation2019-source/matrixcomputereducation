@@ -10,6 +10,21 @@
     {% if object.course.code %}<span class="badge badge-cat">{{ object.course.code }}</span>{% endif %}
   </p>
 
+  {% if not request.user.is_manager %}
+    <div class="alert" style="background:#fffbeb; border:1px solid #fcd34d; color:#92400e; padding:10px 14px; border-radius:8px; margin-bottom:16px; font-size:0.85rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+      <span>
+        <strong>Center &amp; Batch Locked:</strong> Moving a student to a different Center or Batch requires Manager approval.
+        {% if pending_transfer %}
+          (Pending transfer to <strong>{{ pending_transfer.to_center.name }} &bull; {{ pending_transfer.to_batch.name }}</strong>)
+        {% endif %}
+      </span>
+      <a href="{% url 'students:request_batch_transfer' object.pk %}?next={% url 'students:student_detail' object.student.pk %}"
+         class="btn btn-dark btn-sm">
+        Request Center / Batch Transfer
+      </a>
+    </div>
+  {% endif %}
+
   <form method="post" data-course-id="{{ object.course_id }}">
     {% csrf_token %}
     {% if form.non_field_errors %}

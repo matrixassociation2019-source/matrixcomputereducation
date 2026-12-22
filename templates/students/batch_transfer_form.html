@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Batch / Center Transfer{% endblock %}
+
+{% block content %}
+<div class="card form-card" style="max-width:680px;">
+  <h2 style="margin-bottom:6px;">
+    {% if request.user.is_manager %}Transfer Center / Batch{% else %}Request Center / Batch Transfer{% endif %}
+    &mdash; {{ sc.student.name }}
+  </h2>
+  <p style="font-size:0.86rem; color:#4b5563; margin-bottom:14px;">
+    Course: <span class="badge badge-cat">{{ sc.course.code }}</span> <strong>{{ sc.course.name }}</strong>
+  </p>
+
+  <div style="background:#f9fafb; border:1px solid #e5e7eb; border-radius:8px; padding:12px 14px; margin-bottom:16px; font-size:0.86rem;">
+    <strong style="display:block; margin-bottom:4px;">Current Assignment</strong>
+    Center: <strong>{{ sc.center.name|default:"Not Set" }}</strong> &bull;
+    Batch: <strong>{% if sc.batch %}{{ sc.batch.name }} ({{ sc.batch.start_time|time:"h:i A" }}){% else %}Not Set{% endif %}</strong> &bull;
+    Trainer: <strong>{% if sc.trainer %}{{ sc.trainer.get_full_name|default:sc.trainer.username }}{% else %}Unassigned{% endif %}</strong>
+  </div>
+
+  {% if pending_req %}
+    <div class="alert" style="background:#fffbeb; border:1px solid #fcd34d; color:#92400e; padding:12px 14px; border-radius:8px; margin-bottom:16px; font-size:0.86rem;">
+      <strong>Pending Manager Approval:</strong>
+      Transfer to <strong>{{ pending_req.to_center.name }} &bull; {{ pending_req.to_batch.name }}</strong>
+      requested by {{ pending_req.requested_by.get_full_name|default:pending_req.requested_by.username }}
+      on {{ pending_req.created_at|date:"d M Y, h:i A" }}.
+      {% if request.user.is_manager %}
+        <div style="margin-top:8px;">
+          <a href="{% url 'students:batch_transfer_list' %}?status=PENDING" class="btn btn-dark btn-sm">Review in Approval Queue &rarr;</a>
+        </div>
+      {% endif %}
+    </div>
+  {% endif %}
+
+  {% if not pending_req or request.user.is_manager %}
+    <form method="post" data-course-id="{{ sc.course_id }}">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next_url }}">
+
+      {% if form.non_field_errors %}
+        <div class="alert alert-error">{{ form.non_field_errors|striptags }}</div>
+      {% endif %}
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="{{ form.center.id_for_label }}">New Center *</label>
+          {{ form.center }}
+          <div class="field-error">{{ form.center.errors|striptags }}</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="{{ form.batch.id_for_label }}">New Batch *</label>
+          {{ form.batch }}
+          <div class="field-error">{{ form.batch.errors|striptags }}</div>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="{{ form.trainer.id_for_label }}">New Trainer <small style="font-weight:400; color:#6b7280;">(Auto-filtered by Center, Batch &amp; Course)</small></label>
+        {{ form.trainer }}
+        <div class="field-error">{{ form.trainer.errors|striptags }}</div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="{{ form.reason.id_for_label }}">Reason for Transfer *</label>
+        {{ form.reason }}
+        <div class="field-error">{{ form.reason.errors|striptags }}</div>
+      </div>
+
+      <div class="action-bar" style="margin-top:16px;">
+        <button type="submit" class="btn btn-primary">
+          {% if request.user.is_manager %}Apply Transfer Now{% else %}Send Request to Manager{% endif %}
+        </button>
+        <a href="{{ next_url }}" class="btn btn-outline">Cancel</a>
+      </div>
+    </form>
+  {% else %}
+    <a href="{{ next_url }}" class="btn btn-outline">&larr; Go Back</a>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+  <script src="{% static 'students/js/trainer_filter.js' %}"></script>
+{% endblock %}

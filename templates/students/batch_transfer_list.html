@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Batch Transfer Approvals{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">
+      Center &amp; Batch Transfer Approvals
+      {% if pending_count %}<span class="badge badge-inactive">{{ pending_count }} Pending</span>{% endif %}
+    </h1>
+    <p class="page-subtitle">Approve or reject student Center and Batch transfer requests submitted by staff.</p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'students:batch_transfer_list' %}" class="btn btn-sm {% if not selected_status %}btn-dark{% else %}btn-outline{% endif %}">All</a>
+    <a href="?status=PENDING" class="btn btn-sm {% if selected_status == 'PENDING' %}btn-primary{% else %}btn-outline{% endif %}">Pending ({{ pending_count }})</a>
+    <a href="?status=APPROVED" class="btn btn-sm {% if selected_status == 'APPROVED' %}btn-dark{% else %}btn-outline{% endif %}">Approved</a>
+    <a href="?status=REJECTED" class="btn btn-sm {% if selected_status == 'REJECTED' %}btn-dark{% else %}btn-outline{% endif %}">Rejected</a>
+    <a href="{% url 'students:course_tracker' %}" class="btn btn-outline btn-sm">&larr; Course Tracker</a>
+  </div>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Student &amp; Course</th>
+        <th>Current &rarr; Requested</th>
+        <th>Requested By</th>
+        <th>Reason</th>
+        <th>Status</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for req in requests %}
+        <tr style="{% if req.status == 'PENDING' %}background:#fffbeb;{% endif %}">
+          <td style="font-size:0.85rem;">
+            <a href="{% url 'students:student_detail' req.student_course.student.pk %}" style="font-weight:700; color:#111; text-decoration:none;">
+              {{ req.student_course.student.name }}
+            </a><br>
+            <span class="badge badge-cat">{{ req.student_course.course.code }}</span> {{ req.student_course.course.name }}
+          </td>
+          <td style="font-size:0.83rem;">
+            <div>
+              <small style="color:#6b7280;">From:</small>
+              {{ req.from_center.name|default:"—" }} &bull; {{ req.from_batch.name|default:"—" }}
+              {% if req.from_trainer %}<small>({{ req.from_trainer.get_full_name|default:req.from_trainer.username }})</small>{% endif %}
+            </div>
+            <div style="margin-top:3px; color:#1d4ed8;">
+              <small style="color:#1d4ed8;">To:</small>
+              <strong>{{ req.to_center.name }} &bull; {{ req.to_batch.name }}</strong>
+              {% if req.to_trainer %}<small>({{ req.to_trainer.get_full_name|default:req.to_trainer.username }})</small>{% endif %}
+            </div>
+          </td>
+          <td style="font-size:0.84rem;">
+            {{ req.requested_by.get_full_name|default:req.requested_by.username }}<br>
+            <small style="color:#6b7280;">{{ req.created_at|date:"d M Y, h:i A" }}</small>
+          </td>
+          <td style="font-size:0.84rem;">
+            {{ req.reason }}
+            {% if req.manager_remarks %}
+              <br><small style="color:#4b5563;"><strong>Manager Note:</strong> {{ req.manager_remarks }}</small>
+            {% endif %}
+          </td>
+          <td>
+            <span class="badge {% if req.status == 'APPROVED' %}badge-active{% elif req.status == 'REJECTED' %}badge-inactive{% else %}badge-center{% endif %}">
+              {{ req.get_status_display }}
+            </span>
+          </td>
+          <td>
+            {% if req.status == 'PENDING' %}
+              <form method="post" action="{% url 'students:review_batch_transfer' req.pk %}" style="display:flex; flex-direction:column; gap:6px;">
+                {% csrf_token %}
+                <input type="text" name="manager_remarks" class="form-control" placeholder="Optional note..." style="font-size:0.8rem; padding:4px 8px;">
+                <div style="display:flex; gap:6px;">
+                  <button type="submit" name="action" value="approve" class="btn btn-primary btn-sm">Approve</button>
+                  <button type="submit" name="action" value="reject" class="btn btn-outline btn-sm">Reject</button>
+                </div>
+              </form>
+            {% else %}
+              <small style="color:#4b5563;">
+                Reviewed by {{ req.reviewed_by.username|default:"—" }}<br>
+                {% if req.reviewed_at %}{{ req.reviewed_at|date:"d M Y" }}{% endif %}
+              </small>
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6">No batch/center transfer requests found.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

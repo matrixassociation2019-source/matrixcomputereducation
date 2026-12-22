@@ -14,57 +14,95 @@
       <a href="{% url 'dashboard' %}" class="nav-brand">
         <img src="{% static 'images/matrix.png' %}" alt="Matrix Computer Education">
       </a>
-      <div class="nav-links">
-        <a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}">Dashboard</a>
-        <a href="{% url 'centers:center_list' %}" class="{% if request.resolver_match.app_name == 'centers' and 'batch' not in request.resolver_match.url_name and 'category' not in request.resolver_match.url_name %}active{% endif %}">Centers</a>
-        <a href="{% url 'centers:batch_list' %}" class="{% if 'batch' in request.resolver_match.url_name %}active{% endif %}">Batches</a>
-        {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_course_manager %}
-        <a href="{% url 'centers:category_list' %}" class="{% if 'category' in request.resolver_match.url_name %}active{% endif %}">Categories</a>
-        {% endif %}
-        <a href="{% url 'courses:course_list' %}" class="{% if request.resolver_match.app_name == 'courses' %}active{% endif %}">Courses</a>
-        {% if request.user.is_manager or request.user.is_counsellor or request.user.is_telecaller %}
-        <a href="{% url 'enquiries:enquiry_list' %}" class="{% if request.resolver_match.app_name == 'enquiries' %}active{% endif %}">Enquiries</a>
-        <a href="{% url 'students:student_list' %}" class="{% if request.resolver_match.app_name == 'students' %}active{% endif %}">Students</a>
-        {% endif %}
-        {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_trainer %}
-        <a href="{% url 'attendance:roll_call' %}" class="{% if request.resolver_match.app_name == 'attendance' %}active{% endif %}">Attendance</a>
-        {% endif %}
-        {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_counsellor %}
-        <a href="{% url 'centers:occupancy_grid' %}" class="{% if request.resolver_match.url_name == 'occupancy_grid' %}active{% endif %}">Batch Grid</a>
-        {% endif %}
-        {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_counsellor %}
-        <a href="{% url 'centers:trainer_availability' %}" class="{% if request.resolver_match.url_name == 'trainer_availability' %}active{% endif %}">Trainer Schedule</a>
-        {% endif %}
-        {% if request.user.is_manager %}
-        <a href="{% url 'attendance:staff_register' %}" class="{% if request.resolver_match.url_name == 'staff_register' or request.resolver_match.url_name == 'staff_shifts' %}active{% endif %}">Staff Attendance</a>
-        {% endif %}
-        {% if request.user.is_manager or request.user.is_exam_manager or request.user.is_trainer %}
-        <a href="{% url 'exams:session_list' %}" class="{% if request.resolver_match.app_name == 'exams' %}active{% endif %}">Exams</a>
-        {% endif %}
-        <a href="{% url 'certificates:certificate_list' %}" class="{% if request.resolver_match.app_name == 'certificates' %}active{% endif %}">Certificates</a>
-        <a href="{% url 'students:course_tracker' %}" class="{% if request.resolver_match.url_name == 'course_tracker' %}active{% endif %}">Course Tracker</a>
-        {% if request.user.is_manager or request.user.is_counsellor or request.user.is_trainer %}
-        <a href="{% url 'reports:hub' %}" class="{% if request.resolver_match.app_name == 'reports' %}active{% endif %}">Reports</a>
-        {% endif %}
-        {% if request.user.is_manager %}
-        <a href="{% url 'employees:employee_list' %}" class="{% if request.resolver_match.app_name == 'employees' %}active{% endif %}">Employees</a>
-        {% endif %}
-        <a href="{% url 'whatsapp:hub' %}" class="{% if request.resolver_match.app_name == 'whatsapp' %}active{% endif %}">WhatsApp</a>
-      </div>
+
+      {% if request.user.is_authenticated %}
+        {% with app=request.resolver_match.app_name|default:'' url_name=request.resolver_match.url_name|default:'' %}
+          <div class="nav-links">
+            <a href="{% url 'dashboard' %}" class="{% if url_name == 'dashboard' %}active{% endif %}">Dashboard</a>
+
+            <a href="{% url 'centers:center_list' %}" class="{% if app == 'centers' and 'batch' not in url_name and 'category' not in url_name and url_name != 'occupancy_grid' and url_name != 'trainer_availability' %}active{% endif %}">Centers</a>
+
+            <a href="{% url 'centers:batch_list' %}" class="{% if app == 'centers' and 'batch' in url_name %}active{% endif %}">Batches</a>
+
+            {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_course_manager %}
+              <a href="{% url 'centers:category_list' %}" class="{% if app == 'centers' and 'category' in url_name %}active{% endif %}">Categories</a>
+            {% endif %}
+
+            <a href="{% url 'courses:course_list' %}" class="{% if app == 'courses' %}active{% endif %}">Courses</a>
+
+            {% if request.user.is_manager or request.user.is_counsellor or request.user.is_telecaller %}
+              <a href="{% url 'enquiries:enquiry_list' %}" class="{% if app == 'enquiries' %}active{% endif %}">Enquiries</a>
+            {% endif %}
+
+            {% if request.user.is_manager or request.user.is_counsellor or request.user.is_batch_manager or request.user.is_trainer %}
+              <a href="{% url 'students:student_list' %}" class="{% if app == 'students' and url_name != 'course_tracker' and 'extension' not in url_name and 'batch_transfer' not in url_name %}active{% endif %}">Students</a>
+            {% endif %}
+
+            {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_trainer %}
+              <a href="{% url 'attendance:roll_call' %}" class="{% if app == 'attendance' and url_name != 'staff_register' and url_name != 'staff_shifts' %}active{% endif %}">Attendance</a>
+            {% endif %}
+
+            {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_counsellor %}
+              <a href="{% url 'centers:occupancy_grid' %}" class="{% if app == 'centers' and url_name == 'occupancy_grid' %}active{% endif %}">Batch Grid</a>
+              <a href="{% url 'centers:trainer_availability' %}" class="{% if app == 'centers' and url_name == 'trainer_availability' %}active{% endif %}">Trainer Schedule</a>
+            {% endif %}
+
+            {% if request.user.is_manager %}
+              <a href="{% url 'attendance:staff_register' %}" class="{% if app == 'attendance' and url_name == 'staff_register' or app == 'attendance' and url_name == 'staff_shifts' %}active{% endif %}">Staff Attendance</a>
+            {% endif %}
+
+            {% if request.user.is_manager or request.user.is_exam_manager or request.user.is_trainer %}
+              <a href="{% url 'exams:session_list' %}" class="{% if app == 'exams' %}active{% endif %}">Exams</a>
+            {% endif %}
+
+            <a href="{% url 'certificates:certificate_list' %}" class="{% if app == 'certificates' %}active{% endif %}">Certificates</a>
+
+            {% if request.user.is_manager or request.user.is_course_manager or request.user.is_batch_manager or request.user.is_trainer or request.user.is_counsellor %}
+              <a href="{% url 'students:course_tracker' %}" class="{% if app == 'students' and url_name == 'course_tracker' or app == 'students' and 'extension' in url_name %}active{% endif %}">
+                Course Tracker
+                {% if nav_pending.extensions %}
+                  <span class="nav-count-badge" title="Pending extension approvals">{{ nav_pending.extensions }}</span>
+                {% endif %}
+              </a>
+            {% endif %}
+
+            {% if request.user.is_manager %}
+              <a href="{% url 'students:batch_transfer_list' %}?status=PENDING" class="{% if app == 'students' and 'batch_transfer' in url_name %}active{% endif %}">
+                Batch Transfers
+                {% if nav_pending.batch_transfers %}
+                  <span class="nav-count-badge" title="Pending batch/center transfer approvals">{{ nav_pending.batch_transfers }}</span>
+                {% endif %}
+              </a>
+            {% endif %}
+
+            {% if request.user.is_manager or request.user.is_counsellor or request.user.is_trainer %}
+              <a href="{% url 'reports:hub' %}" class="{% if app == 'reports' %}active{% endif %}">Reports</a>
+            {% endif %}
+
+            {% if request.user.is_manager %}
+              <a href="{% url 'employees:employee_list' %}" class="{% if app == 'employees' %}active{% endif %}">Employees</a>
+            {% endif %}
+
+            <a href="{% url 'whatsapp:hub' %}" class="{% if app == 'whatsapp' %}active{% endif %}">WhatsApp</a>
+          </div>
+        {% endwith %}
+      {% endif %}
     </div>
 
-    <div class="nav-user">
-      <div class="user-meta">
-        <div class="user-name">{{ request.user.get_full_name|default:request.user.username }}</div>
-        {% for role in request.user.role_names %}
-          <span class="role-badge">{{ role }}</span>
-        {% endfor %}
+    {% if request.user.is_authenticated %}
+      <div class="nav-user">
+        <div class="user-meta">
+          <div class="user-name">{{ request.user.get_full_name|default:request.user.username }}</div>
+          {% for role in request.user.role_names %}
+            <span class="role-badge">{{ role }}</span>
+          {% endfor %}
+        </div>
+        <form method="post" action="{% url 'accounts:logout' %}">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-primary btn-sm">Logout</button>
+        </form>
       </div>
-      <form method="post" action="{% url 'accounts:logout' %}">
-        {% csrf_token %}
-        <button type="submit" class="btn btn-primary btn-sm">Logout</button>
-      </form>
-    </div>
+    {% endif %}
   </nav>
 
   <main class="container">
@@ -82,10 +120,9 @@
   <script src="{% static 'centers/js/centers.js' %}"></script>
   {% block extra_js %}{% endblock %}
 
-{% if request.user.is_authenticated %}
-  {% include "whatsapp/partials/send_modal.html" %}
-  <script src="{% static 'whatsapp/js/whatsapp_modal.js' %}"></script>
-{% endif %}
-
+  {% if request.user.is_authenticated %}
+    {% include "whatsapp/partials/send_modal.html" %}
+    <script src="{% static 'whatsapp/js/whatsapp_modal.js' %}"></script>
+  {% endif %}
 </body>
 </html>

@@ -1,4 +1,5 @@
 from decimal import Decimal
+from django.core.exceptions import PermissionDenied
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
@@ -31,6 +32,7 @@ from .forms import (
     StudentCourseFormSet,
     StudentManagerEditForm,
     StudentTrainerEditForm,
+    BatchTransferRequestForm
 )
 from .models import (
     CourseExtensionRequest,
@@ -39,6 +41,7 @@ from .models import (
     Student,
     StudentActivity,
     StudentCourse,
+    BatchTransferRequest
 )
 from .utils import get_course_assigned_trainer_ids, get_matching_shifts_for_batch
 
@@ -90,13 +93,21 @@ class StudentDetailView(OwnRecordsQuerysetMixin, DetailView):
         RoleChoices.TRAINER: "enrollments__trainer",
     }
 
+    def get_queryset(self):
+        return super().get_queryset().select_related(
+            "counsellor", "online_platform", "institution", "referred_by_trainer"
+        )
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["installment_form"] = InstallmentForm()
         context["fee_request_form"] = FeeChangeRequestCreateForm()
         context["enrollments"] = (
             self.object.enrollments.select_related("course", "center", "batch", "trainer")
-            .prefetch_related("extension_requests")
+            .prefetch_related(
+                "extension_requests",
+                "transfer_requests__to_center",
+                "transfer_requests__to_batch",
+            )
         )
         context["installments"] = self.object.installments.select_related("collected_by")
         context["schedules"] = self.object.installment_schedules.order_by("schedule_no", "due_date")
@@ -182,6 +193,7 @@ class StudentAdmissionView(RoleRequiredMixin, View):
                 "referred_by_trainer": enquiry.referred_by_trainer_id,
                 "referred_by_student_name": enquiry.referred_by_student_name,
                 "referred_by_student_id": enquiry.referred_by_student_id,
+                "receipt_no": enquiry.receipt_no,
             }
 
         form = StudentAdmissionForm(initial=initial, user=request.user)
@@ -343,11 +355,29 @@ class InstallmentReceiptView(RoleRequiredMixin, DetailView):
 
 
 class StudentCourseUpdateView(RoleRequiredMixin, UpdateView):
-    """Allows Batch Manager, Course Manager & Manager to change Center, Batch, or Trainer with audit logging."""
+    """
+    Allows Manager to update Center, Batch, Trainer, Status, or Completion Date.
+    Batch Manager & Course Manager can update Trainer/Status/Dates here, while Center/Batch
+    transfers require Manager approval via SubmitBatchTransferView.
+    """
     model = StudentCourse
     form_class = StudentCourseBatchForm
     template_name = "students/student_course_form.html"
     allowed_roles = [RoleChoices.MANAGER, RoleChoices.BATCH_MANAGER, RoleChoices.COURSE_MANAGER]
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["user"] = self.request.user
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["pending_transfer"] = (
+            self.object.transfer_requests.filter(status=BatchTransferRequest.Status.PENDING)
+            .select_related("to_center", "to_batch")
+            .first()
+        )
+        return context
 
     def form_valid(self, form):
         old_obj = StudentCourse.objects.select_related("center", "batch", "trainer").get(pk=self.object.pk)
@@ -374,11 +404,13 @@ class StudentCourseUpdateView(RoleRequiredMixin, UpdateView):
             changes.append(f"Status: {old_obj.get_status_display()} -> {new_obj.get_status_display()}")
 
         if changes:
-            event = (
-                StudentActivity.EventType.BATCH_CHANGED
-                if old_obj.batch != new_obj.batch
-                else StudentActivity.EventType.TRAINER_CHANGED
-            )
+            if old_obj.batch_id != new_obj.batch_id or old_obj.center_id != new_obj.center_id:
+                event = StudentActivity.EventType.BATCH_CHANGED
+            elif old_obj.trainer_id != new_obj.trainer_id:
+                event = StudentActivity.EventType.TRAINER_CHANGED
+            else:
+                event = StudentActivity.EventType.STATUS_CHANGED
+
             StudentActivity.objects.create(
                 student=new_obj.student,
                 actor=self.request.user,
@@ -386,7 +418,7 @@ class StudentCourseUpdateView(RoleRequiredMixin, UpdateView):
                 title=f"Updated {new_obj.course.code} Schedule",
                 detail=" | ".join(changes),
             )
-            messages.success(self.request, "Batch/Trainer updated and logged in Student Activity.")
+            messages.success(self.request, "Schedule updated and logged in Student Activity.")
         return response
 
     def get_success_url(self):
@@ -621,7 +653,9 @@ class CourseProgressTrackerView(RoleRequiredMixin, ListView):
     ]
 
     def get_queryset(self):
-        qs = StudentCourse.objects.select_related("student", "course", "center", "batch", "trainer")
+        qs = (StudentCourse.objects.
+        select_related("student", "course", "center", "batch", "trainer").
+        prefetch_related("transfer_requests__to_center", "transfer_requests__to_batch"))
         user = self.request.user
         if not (user.is_manager or user.is_course_manager or user.is_batch_manager):
             f = Q()
@@ -688,6 +722,9 @@ class CourseProgressTrackerView(RoleRequiredMixin, ListView):
         context["pending_ext_count"] = CourseExtensionRequest.objects.filter(
             status=CourseExtensionRequest.Status.PENDING
         ).count()
+        context["pending_transfer_count"] = BatchTransferRequest.objects.filter(
+            status=BatchTransferRequest.Status.PENDING
+        ).count()
         return context
 
 
@@ -707,6 +744,9 @@ class StartPendingCourseView(RoleRequiredMixin, UpdateView):
             or self.request.GET.get("next")
             or reverse_lazy("students:course_tracker")
         )
+
+    def get_queryset(self):
+        return StudentCourse.objects.filter(status=StudentCourse.Status.PENDING)
 
     def form_valid(self, form):
         sc = form.save(commit=False)
@@ -856,6 +896,259 @@ class CourseExtensionReviewView(RoleRequiredMixin, View):
 
         return redirect("students:extension_list")
 
+class SubmitBatchTransferView(RoleRequiredMixin, View):
+    """
+    Center / Batch Transfer workflow:
+    - Manager: applies immediately, records APPROVED request, and logs StudentActivity.
+    - Batch Manager, Course Manager, Trainer (own courses), Counsellor (own students):
+      creates a PENDING BatchTransferRequest for Manager approval.
+    """
+    template_name = "students/batch_transfer_form.html"
+    allowed_roles = [
+        RoleChoices.MANAGER,
+        RoleChoices.BATCH_MANAGER,
+        RoleChoices.COURSE_MANAGER,
+        RoleChoices.TRAINER,
+        RoleChoices.COUNSELLOR,
+    ]
+
+    def _get_authorized_enrollment(self, request, pk) -> StudentCourse:
+        sc = get_object_or_404(
+            StudentCourse.objects.select_related("student", "course", "center", "batch", "trainer"),
+            pk=pk,
+        )
+        user = request.user
+        if user.is_manager or user.is_batch_manager or user.is_course_manager:
+            return sc
+        allowed = (
+            (user.is_trainer and sc.trainer_id == user.pk)
+            or (user.is_counsellor and sc.student.counsellor_id == user.pk)
+        )
+        if not allowed:
+            raise PermissionDenied("You can only request batch transfers for your own assigned students.")
+        return sc
+
+    def _next_url(self, request, sc):
+        return (
+            request.POST.get("next")
+            or request.GET.get("next")
+            or reverse_lazy("students:student_detail", kwargs={"pk": sc.student_id})
+        )
+
+    def get(self, request, pk):
+        sc = self._get_authorized_enrollment(request, pk)
+        if sc.status in (StudentCourse.Status.COMPLETED, StudentCourse.Status.DROPPED):
+            messages.error(request, "Cannot transfer a completed or dropped course.")
+            return redirect(self._next_url(request, sc))
+
+        pending_req = (
+            sc.transfer_requests.filter(status=BatchTransferRequest.Status.PENDING)
+            .select_related("to_center", "to_batch", "to_trainer", "requested_by")
+            .first()
+        )
+        form = BatchTransferRequestForm(student_course=sc)
+        return render(
+            request,
+            self.template_name,
+            {
+                "sc": sc,
+                "form": form,
+                "pending_req": pending_req,
+                "next_url": self._next_url(request, sc),
+            },
+        )
+
+    @transaction.atomic
+    def post(self, request, pk):
+        sc = self._get_authorized_enrollment(request, pk)
+        next_url = self._next_url(request, sc)
+
+        if sc.status in (StudentCourse.Status.COMPLETED, StudentCourse.Status.DROPPED):
+            messages.error(request, "Cannot transfer a completed or dropped course.")
+            return redirect(next_url)
+
+        pending_req = sc.transfer_requests.filter(status=BatchTransferRequest.Status.PENDING).first()
+        if pending_req and not request.user.is_manager:
+            messages.warning(
+                request,
+                "A batch/center transfer request is already pending Manager approval for this course.",
+            )
+            return redirect(next_url)
+
+        form = BatchTransferRequestForm(request.POST, student_course=sc)
+        if form.is_valid():
+            new_center = form.cleaned_data["center"]
+            new_batch = form.cleaned_data["batch"]
+            new_trainer = form.cleaned_data["trainer"]
+            reason = form.cleaned_data["reason"]
+
+            old_center, old_batch, old_trainer = sc.center, sc.batch, sc.trainer
+
+            req = BatchTransferRequest(
+                student_course=sc,
+                requested_by=request.user,
+                from_center=old_center,
+                from_batch=old_batch,
+                from_trainer=old_trainer,
+                to_center=new_center,
+                to_batch=new_batch,
+                to_trainer=new_trainer,
+                reason=reason,
+            )
+
+            if request.user.is_manager:
+                req.status = BatchTransferRequest.Status.APPROVED
+                req.reviewed_by = request.user
+                req.reviewed_at = timezone.now()
+                req.save()
+
+                sc.center = new_center
+                sc.batch = new_batch
+                sc.trainer = new_trainer
+                sc.save()
+
+                old_c = old_center.name if old_center else "None"
+                old_b = old_batch.name if old_batch else "None"
+                old_t = (old_trainer.get_full_name() or old_trainer.username) if old_trainer else "Unassigned"
+                new_t = (new_trainer.get_full_name() or new_trainer.username) if new_trainer else "Unassigned"
+
+                StudentActivity.objects.create(
+                    student=sc.student,
+                    actor=request.user,
+                    event_type=StudentActivity.EventType.BATCH_CHANGED,
+                    title=f"Transferred {sc.course.code} Batch/Center",
+                    detail=(
+                        f"Center: {old_c} -> {new_center.name} | "
+                        f"Batch: {old_b} -> {new_batch.name} | "
+                        f"Trainer: {old_t} -> {new_t} | Reason: {reason}"
+                    ),
+                )
+                messages.success(
+                    request,
+                    f"Transferred {sc.student.name} ({sc.course.code}) to {new_center.name} — {new_batch.name}.",
+                )
+            else:
+                req.save()
+                messages.success(
+                    request,
+                    "Batch/Center transfer request sent to Manager for approval.",
+                )
+            return redirect(next_url)
+
+        return render(
+            request,
+            self.template_name,
+            {
+                "sc": sc,
+                "form": form,
+                "pending_req": pending_req,
+                "next_url": next_url,
+            },
+        )
+
+
+class BatchTransferListView(RoleRequiredMixin, ListView):
+    """Manager-only approval queue for Center & Batch transfer requests."""
+    model = BatchTransferRequest
+    template_name = "students/batch_transfer_list.html"
+    context_object_name = "requests"
+    allowed_roles = [RoleChoices.MANAGER]
+
+    def get_queryset(self):
+        qs = BatchTransferRequest.objects.select_related(
+            "student_course__student",
+            "student_course__course",
+            "from_center",
+            "from_batch",
+            "from_trainer",
+            "to_center",
+            "to_batch",
+            "to_trainer",
+            "requested_by",
+            "reviewed_by",
+        )
+        status = (self.request.GET.get("status") or "").strip()
+        if status in BatchTransferRequest.Status.values:
+            qs = qs.filter(status=status)
+        return qs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["selected_status"] = self.request.GET.get("status", "")
+        context["pending_count"] = BatchTransferRequest.objects.filter(
+            status=BatchTransferRequest.Status.PENDING
+        ).count()
+        return context
+
+
+class BatchTransferReviewView(RoleRequiredMixin, View):
+    """Manager approves or rejects a pending BatchTransferRequest atomically."""
+    allowed_roles = [RoleChoices.MANAGER]
+
+    @transaction.atomic
+    def post(self, request, pk):
+        req = get_object_or_404(
+            BatchTransferRequest.objects.select_for_update().select_related(
+                "student_course__student",
+                "student_course__course",
+                "to_center",
+                "to_batch",
+                "to_trainer",
+                "requested_by",
+            ),
+            pk=pk,
+            status=BatchTransferRequest.Status.PENDING,
+        )
+        action = request.POST.get("action")
+        remarks = (request.POST.get("manager_remarks") or "").strip()
+
+        if action == "approve":
+            sc = StudentCourse.objects.select_for_update().select_related(
+                "center", "batch", "trainer", "student", "course"
+            ).get(pk=req.student_course_id)
+
+            old_c = sc.center.name if sc.center else "None"
+            old_b = sc.batch.name if sc.batch else "None"
+            old_t = (sc.trainer.get_full_name() or sc.trainer.username) if sc.trainer else "Unassigned"
+            new_t = (req.to_trainer.get_full_name() or req.to_trainer.username) if req.to_trainer else "Unassigned"
+
+            sc.center = req.to_center
+            sc.batch = req.to_batch
+            sc.trainer = req.to_trainer
+            sc.save()
+
+            req.status = BatchTransferRequest.Status.APPROVED
+            req.reviewed_by = request.user
+            req.manager_remarks = remarks
+            req.reviewed_at = timezone.now()
+            req.save()
+
+            StudentActivity.objects.create(
+                student=sc.student,
+                actor=request.user,
+                event_type=StudentActivity.EventType.BATCH_CHANGED,
+                title=f"Batch Transfer Approved: {sc.course.code}",
+                detail=(
+                    f"Center: {old_c} -> {req.to_center.name} | "
+                    f"Batch: {old_b} -> {req.to_batch.name} | "
+                    f"Trainer: {old_t} -> {new_t} | "
+                    f"Requested by {req.requested_by.username}. Reason: {req.reason}"
+                ),
+            )
+            messages.success(
+                request,
+                f"Approved transfer for {sc.student.name} ({sc.course.code}) to {req.to_center.name} — {req.to_batch.name}.",
+            )
+
+        elif action == "reject":
+            req.status = BatchTransferRequest.Status.REJECTED
+            req.reviewed_by = request.user
+            req.manager_remarks = remarks
+            req.reviewed_at = timezone.now()
+            req.save()
+            messages.info(request, f"Rejected transfer request for {req.student_course.student.name}.")
+
+        return redirect(request.POST.get("next") or "students:batch_transfer_list")
 
 class AvailableTrainersAPIView(LoginRequiredMixin, View):
     """

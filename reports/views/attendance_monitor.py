@@ -38,11 +38,12 @@ class DailyAttendanceMonitorView(RoleRequiredMixin, View):
     - Trainer: Strictly own students' KPIs, own unmarked alerts pinned at top, and CSV export.
     """
     template_name = "reports/attendance_monitor.html"
-    allowed_roles = [RoleChoices.MANAGER, RoleChoices.TRAINER]
+    allowed_roles = [RoleChoices.MANAGER, RoleChoices.BATCH_MANAGER, RoleChoices.TRAINER]
 
     def get(self, request):
         user = request.user
         is_manager = user.is_manager
+        is_full_view = is_manager or user.is_batch_manager
         today = timezone.localdate()
 
         selected_date = parse_date(request.GET.get("date"), today)
@@ -55,7 +56,7 @@ class DailyAttendanceMonitorView(RoleRequiredMixin, View):
 
         # Strict role scoping: Trainers can ONLY view their own records
         selected_trainer_key = (
-            (request.GET.get("trainer") or "") if is_manager else str(user.pk)
+            (request.GET.get("trainer") or "") if is_full_view else str(user.pk)
         )
 
         # 1. Total Enrolled (non-dropped) & Active Expected Enrollments
@@ -80,6 +81,11 @@ class DailyAttendanceMonitorView(RoleRequiredMixin, View):
 
         # Scope to logged-in trainer if not Manager
         if not is_manager:
+            all_enrolled_qs = all_enrolled_qs.filter(trainer=user)
+            active_expected_qs = active_expected_qs.filter(trainer=user)
+            att_qs = att_qs.filter(student_course__trainer=user)
+
+        if not is_full_view:
             all_enrolled_qs = all_enrolled_qs.filter(trainer=user)
             active_expected_qs = active_expected_qs.filter(trainer=user)
             att_qs = att_qs.filter(student_course__trainer=user)

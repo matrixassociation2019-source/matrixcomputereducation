@@ -3,7 +3,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from django.db.models import Sum
+from django.db.models import Max,Sum
 from django.utils import timezone
 from accounts.models import QualificationChoices, RoleChoices,AddressMixin, LeadSourceChoices
 from enquiries.models import Enquiry, Institution, OnlinePlatform
@@ -295,6 +295,69 @@ class CourseExtensionRequest(models.Model):
     def __str__(self):
         return f"{self.student_course} (+{self.extra_days} working days)"
 
+class BatchTransferRequest(models.Model):
+    """Center / Batch transfer request requiring Manager approval."""
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending Approval"
+        APPROVED = "APPROVED", "Approved"
+        REJECTED = "REJECTED", "Rejected"
+
+    student_course = models.ForeignKey(
+        StudentCourse, on_delete=models.CASCADE, related_name="transfer_requests"
+    )
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="batch_transfers_requested",
+    )
+
+    # Snapshot of assignment at request time
+    from_center = models.ForeignKey(
+        "centers.Center", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    from_batch = models.ForeignKey(
+        "centers.Batch", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    from_trainer = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+
+    # Requested destination
+    to_center = models.ForeignKey(
+        "centers.Center", on_delete=models.PROTECT, related_name="incoming_batch_transfers"
+    )
+    to_batch = models.ForeignKey(
+        "centers.Batch", on_delete=models.PROTECT, related_name="incoming_batch_transfers"
+    )
+    to_trainer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="incoming_trainer_transfers",
+    )
+    reason = models.TextField()
+
+    status = models.CharField(
+        max_length=15, choices=Status.choices, default=Status.PENDING, db_index=True
+    )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="batch_transfers_reviewed",
+    )
+    manager_remarks = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        old_b = self.from_batch.name if self.from_batch else "Unassigned"
+        return f"{self.student_course} ({old_b} -> {self.to_batch.name})"
 
 class Installment(models.Model):
     """Actual fee payment received. Generates a unique receipt number."""
@@ -320,11 +383,18 @@ class Installment(models.Model):
     def save(self, *args, **kwargs):
         is_new = self.pk is None
         if is_new:
-            last_no = self.student.installments.count()
+            last_no = self.student.installments.aggregate(m=Max("installment_no"))["m"] or 0
             self.installment_no = last_no + 1
             year = timezone.localdate().year
-            seq = Installment.objects.count() + 1
-            self.receipt_no = f"MCE-{year}-{seq:05d}"
+            prefix = f"MCE-{year}-"
+            last_receipt = (
+                Installment.objects.filter(receipt_no__startswith=prefix)
+                .order_by("-receipt_no")
+                .values_list("receipt_no", flat=True)
+                .first()
+            )
+            next_seq = int(last_receipt.split("-")[-1]) + 1 if last_receipt else 1
+            self.receipt_no = f"{prefix}{next_seq:05d}"
         super().save(*args, **kwargs)
         self.student.sync_paid_fee()
 

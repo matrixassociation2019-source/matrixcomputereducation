@@ -71,6 +71,28 @@ body {
   gap: 12px;
 }
 
+.nav-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: 5px;
+  border-radius: 999px;
+  background: #d32017;
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.nav-links a.active .nav-count-badge {
+  background: #ffffff;
+  color: #d32017;
+}
+
 .user-meta { text-align: right; font-size: 0.82rem; }
 .user-name { font-weight: 700; color: var(--matrix-black); }
 

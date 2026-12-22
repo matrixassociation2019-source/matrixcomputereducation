@@ -2,7 +2,7 @@ from django import forms
 from django.contrib.auth.models import Group
 from django.db import transaction
 from django.forms import inlineformset_factory
-
+from django.db.models import Q
 from accounts.models import RoleChoices, User
 from attendance.models import StaffShift
 from centers.models import Center
@@ -81,7 +81,7 @@ class BaseEmployeeForm(forms.ModelForm):
             "employment_type": forms.Select(attrs={"class": "form-control"}),
             "primary_center": forms.Select(attrs={"class": "form-control"}),
             "assigned_centers": forms.CheckboxSelectMultiple(),
-            "joining_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+            "joining_date": forms.DateInput(format="%Y-%m-%d", attrs={"class": "form-control", "type": "date"}),
             "monthly_salary": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "0"}),
             "id_proof_note": forms.TextInput(attrs={"class": "form-control", "placeholder": "e.g., PAN / Govt ID ref"}),
             "emergency_contact_name": forms.TextInput(attrs={"class": "form-control", "placeholder": "Contact person"}),
@@ -90,13 +90,36 @@ class BaseEmployeeForm(forms.ModelForm):
             "notes": forms.Textarea(attrs={"class": "form-control", "rows": 2, "placeholder": "Internal HR remarks..."}),
         }
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        active_centers = Center.objects.filter(is_active=True).order_by("name")
-        self.fields["roles"].choices = get_role_choices()
-        self.fields["primary_center"].queryset = active_centers
-        self.fields["assigned_centers"].queryset = active_centers
-        self.fields["assigned_centers"].required = False
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.fields["roles"].choices = get_role_choices()
+
+            # Keep active centers + any already-assigned inactive center on existing employees
+            center_q = Q(is_active=True)
+            if self.instance and self.instance.pk:
+                if self.instance.primary_center_id:
+                    center_q |= Q(pk=self.instance.primary_center_id)
+                assigned_ids = list(self.instance.assigned_centers.values_list("pk", flat=True))
+                if assigned_ids:
+                    center_q |= Q(pk__in=assigned_ids)
+
+            centers_qs = Center.objects.filter(center_q).distinct().order_by("name")
+            self.fields["primary_center"].queryset = centers_qs
+            self.fields["assigned_centers"].queryset = centers_qs
+            self.fields["assigned_centers"].required = False
+
+            # Keep active courses + any already-assigned inactive course on existing trainers
+            course_q = Q(is_active=True)
+            if self.instance and self.instance.pk:
+                taught_ids = list(self.instance.teaching_courses.values_list("pk", flat=True))
+                if taught_ids:
+                    course_q |= Q(pk__in=taught_ids)
+            self.fields["teaching_courses"].queryset = (
+                Course.objects.filter(course_q)
+                .select_related("category")
+                .distinct()
+                .order_by("category__name", "name")
+            )
 
 
 class EmployeeCreateForm(BaseEmployeeForm):
@@ -140,7 +163,8 @@ class EmployeeCreateForm(BaseEmployeeForm):
         for field_name in self._meta.fields:
             if field_name in ("assigned_centers", "teaching_courses"):
                 continue
-            setattr(emp, field_name, self.cleaned_data[field_name])
+            if field_name in self.cleaned_data:
+                setattr(emp, field_name, self.cleaned_data[field_name])
 
         if emp.primary_center and emp.primary_center not in selected_centers:
             selected_centers.append(emp.primary_center)
@@ -206,21 +230,32 @@ class StaffShiftForm(forms.ModelForm):
         widgets = {
             "shift_label": forms.TextInput(attrs={"class": "form-control", "placeholder": "e.g., Morning / Evening"}),
             "center": forms.Select(attrs={"class": "form-control"}),
-            "start_time": forms.TimeInput(attrs={"class": "form-control", "type": "time"}),
-            "end_time": forms.TimeInput(attrs={"class": "form-control", "type": "time"}),
+            "start_time": forms.TimeInput(format="%H:%M", attrs={"class": "form-control", "type": "time"}),
+            "end_time": forms.TimeInput(format="%H:%M", attrs={"class": "form-control", "type": "time"}),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["center"].queryset = Center.objects.filter(is_active=True).order_by("name")
+        center_q = Q(is_active=True)
+        if self.instance and self.instance.pk and self.instance.center_id:
+            center_q |= Q(pk=self.instance.center_id)
+        self.fields["center"].queryset = Center.objects.filter(center_q).distinct().order_by("name")
         self.fields["center"].empty_label = "All Centers"
+
+    def clean(self):
+        cleaned = super().clean()
+        start = cleaned.get("start_time")
+        end = cleaned.get("end_time")
+        if start and end and end <= start:
+            self.add_error("end_time", "End time must be after start time.")
+        return cleaned
 
 
 StaffShiftFormSet = inlineformset_factory(
     User,
     StaffShift,
     form=StaffShiftForm,
-    extra=1,
+    extra=0,
     can_delete=True,
 )
 
@@ -236,6 +271,8 @@ class EmployeePasswordResetForm(forms.Form):
 
     def clean(self):
         cleaned = super().clean()
-        if cleaned.get("new_password") != cleaned.get("confirm_password"):
+        new_pw = cleaned.get("new_password")
+        confirm_pw = cleaned.get("confirm_password")
+        if new_pw and confirm_pw and new_pw != confirm_pw:
             self.add_error("confirm_password", "Passwords do not match.")
         return cleaned

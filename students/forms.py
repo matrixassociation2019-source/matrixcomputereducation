@@ -7,6 +7,7 @@ from centers.models import Batch, Center
 from courses.models import Course
 from enquiries.models import Institution, OnlinePlatform
 from .models import (
+    BatchTransferRequest,
     CourseExtensionRequest,
     Installment,
     InstallmentSchedule,
@@ -41,8 +42,16 @@ class _ShiftAwareTrainerMixin:
         center_key = self.add_prefix("center")
         course_key = self.add_prefix("course")
 
-        raw_batch_id = self.data.get(batch_key) if self.is_bound else getattr(self.instance, "batch_id", None)
-        raw_center_id = self.data.get(center_key) if self.is_bound else getattr(self.instance, "center_id", None)
+        if self.is_bound and not self.fields["batch"].disabled:
+            raw_batch_id = self.data.get(batch_key)
+        else:
+            raw_batch_id = getattr(self.instance, "batch_id", None)
+
+        if self.is_bound and not self.fields["center"].disabled:
+            raw_center_id = self.data.get(center_key)
+        else:
+            raw_center_id = getattr(self.instance, "center_id", None)
+
         if self.is_bound and "course" in self.fields:
             raw_course_id = self.data.get(course_key)
         else:
@@ -321,7 +330,10 @@ class StudentCourseForm(_ShiftAwareTrainerMixin, forms.ModelForm):
 
 
 class StudentCourseBatchForm(_ShiftAwareTrainerMixin, forms.ModelForm):
-    """Used by Batch Manager & Manager to update Center, Batch, Trainer, Status, or Completion Date."""
+    """
+    Used by Manager, Batch Manager & Course Manager to update Trainer, Status, or Completion Date.
+    Center and Batch are locked for non-Managers (must go through BatchTransferRequest).
+    """
 
     class Meta:
         model = StudentCourse
@@ -335,9 +347,104 @@ class StudentCourseBatchForm(_ShiftAwareTrainerMixin, forms.ModelForm):
             "completion_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
+        if user and not user.is_manager:
+            self.fields["center"].disabled = True
+            self.fields["batch"].disabled = True
         self._configure_shift_trainers()
+
+
+class BatchTransferRequestForm(forms.Form):
+    """
+    Uses field names `center`, `batch`, `trainer` so existing `trainer_filter.js`
+    automatically filters available shift/course trainers on selection.
+    """
+    center = forms.ModelChoiceField(
+        queryset=Center.objects.filter(is_active=True).order_by("name"),
+        widget=forms.Select(attrs={"class": "form-control"}),
+        label="New Center",
+    )
+    batch = forms.ModelChoiceField(
+        queryset=Batch.objects.filter(is_active=True).order_by("start_time", "name"),
+        widget=forms.Select(attrs={"class": "form-control"}),
+        label="New Batch",
+    )
+    trainer = forms.ModelChoiceField(
+        queryset=User.objects.none(),
+        required=False,
+        widget=forms.Select(attrs={"class": "form-control"}),
+        label="New Trainer (Optional)",
+    )
+    reason = forms.CharField(
+        widget=forms.Textarea(
+            attrs={
+                "class": "form-control",
+                "rows": 2,
+                "placeholder": "Explain why the student needs to change center or batch...",
+            }
+        ),
+        label="Reason for Transfer",
+    )
+
+    def __init__(self, *args, student_course: StudentCourse = None, **kwargs):
+        self.student_course = student_course
+        super().__init__(*args, **kwargs)
+
+        if not self.is_bound and student_course:
+            self.initial.setdefault("center", student_course.center_id)
+            self.initial.setdefault("batch", student_course.batch_id)
+            self.initial.setdefault("trainer", student_course.trainer_id)
+
+        raw_batch_id = self.data.get("batch") if self.is_bound else (student_course.batch_id if student_course else None)
+        raw_center_id = self.data.get("center") if self.is_bound else (student_course.center_id if student_course else None)
+
+        batch_id = int(raw_batch_id) if str(raw_batch_id or "").isdigit() else None
+        center_id = int(raw_center_id) if str(raw_center_id or "").isdigit() else None
+        course_id = student_course.course_id if student_course else None
+
+        if batch_id:
+            batch_obj = Batch.objects.filter(pk=batch_id).first()
+            available_qs = get_available_trainers_for_batch(
+                batch_obj, center_id=center_id, course_id=course_id
+            )
+            if (
+                student_course
+                and student_course.trainer_id
+                and batch_id == student_course.batch_id
+                and center_id == student_course.center_id
+            ):
+                available_qs = (available_qs | User.objects.filter(pk=student_course.trainer_id)).distinct()
+
+            self.fields["trainer"].queryset = available_qs
+            self.fields["trainer"].empty_label = (
+                "--------- Select Available Trainer ---------"
+                if available_qs.exists()
+                else "No trainer is available"
+            )
+        else:
+            self.fields["trainer"].queryset = User.objects.none()
+            self.fields["trainer"].empty_label = "Select a batch first"
+
+    def clean_reason(self):
+        reason = (self.cleaned_data.get("reason") or "").strip()
+        if not reason:
+            raise forms.ValidationError("Please provide a reason for the transfer.")
+        return reason
+
+    def clean(self):
+        cleaned = super().clean()
+        new_center = cleaned.get("center")
+        new_batch = cleaned.get("batch")
+        if self.student_course and new_center and new_batch:
+            if (
+                new_center.pk == self.student_course.center_id
+                and new_batch.pk == self.student_course.batch_id
+            ):
+                raise forms.ValidationError(
+                    "Select a different Center or Batch. The student is already assigned to this Center and Batch."
+                )
+        return cleaned
 
 
 class StartPendingCourseForm(_ShiftAwareTrainerMixin, forms.ModelForm):
@@ -506,7 +613,7 @@ class StudentManagerEditForm(_LeadSourceMixin,forms.ModelForm):
         return cleaned_data
 
 
-class StudentTrainerEditForm(forms.ModelForm):
+class StudentTrainerEditForm(_LeadSourceMixin, forms.ModelForm):
     """Trainers can edit basic student profile info only (no fees, no status)."""
 
     class Meta:
@@ -560,20 +667,20 @@ class StudentTrainerEditForm(forms.ModelForm):
             **LEAD_SOURCE_WIDGETS,
         }
 
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            self._configure_lead_source_fields()
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._configure_lead_source_fields()
 
-        def clean(self):
-            cleaned_data = super().clean()
-            return self._clean_lead_source(cleaned_data)
+    def clean(self):
+        cleaned_data = super().clean()
+        return self._clean_lead_source(cleaned_data)
 
 
 class StudentCounsellorEditForm(StudentTrainerEditForm):
     """Counsellors can edit full student record (including joining date & status), but NOT fees."""
 
     class Meta(StudentTrainerEditForm.Meta):
-        fields = StudentTrainerEditForm.Meta.fields + ["joining_date", "status","receipt_no"]
+        fields = StudentTrainerEditForm.Meta.fields + ["joining_date", "status", "receipt_no"]
         widgets = {
             **StudentTrainerEditForm.Meta.widgets,
             "joining_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
@@ -583,5 +690,5 @@ class StudentCounsellorEditForm(StudentTrainerEditForm):
             ),
         }
 
-        def clean_receipt_no(self):
-            return (self.cleaned_data.get("receipt_no") or "").strip().upper()
+    def clean_receipt_no(self):
+        return (self.cleaned_data.get("receipt_no") or "").strip().upper()

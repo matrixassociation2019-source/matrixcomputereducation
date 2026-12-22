@@ -419,6 +419,19 @@
             </div>
           {% endif %}
 
+          {% if is_manager and urls.batch_transfer_list %}
+            <div class="stat-row">
+              <span>Center &amp; Batch Transfer Requests</span>
+              {% if course_alerts.batch_transfer_requests > 0 %}
+                <a href="{{ urls.batch_transfer_list }}" style="color:#2563eb;">
+                  {{ course_alerts.batch_transfer_requests }} Pending &rarr;
+                </a>
+              {% else %}
+                <span style="color:#065f46; font-weight:700;">0 Pending</span>
+              {% endif %}
+            </div>
+          {% endif %}
+
           <div class="stat-row">
             <span>Overdue Active Courses (Past Expected End)</span>
             {% if course_alerts.overdue_courses > 0 and urls.course_tracker %}
@@ -431,9 +444,11 @@
           <div class="stat-row">
             <span>Pending Start / On Hold (Holiday)</span>
             {% if urls.course_tracker %}
-              <a href="{{ urls.course_tracker }}?status=PENDING" style="color:#111;">
-                {{ course_alerts.pending_start }} Pending &bull; {{ course_alerts.on_hold }} On Hold
-              </a>
+              <span>
+                <a href="{{ urls.course_tracker }}?status=PENDING" style="color:#111;">{{ course_alerts.pending_start }} Pending</a>
+                &bull;
+                <a href="{{ urls.course_tracker }}?status=ON_HOLD" style="color:#5b21b6;">{{ course_alerts.on_hold }} On Hold</a>
+              </span>
             {% else %}
               <span>{{ course_alerts.pending_start }} Pending &bull; {{ course_alerts.on_hold }} On Hold</span>
             {% endif %}

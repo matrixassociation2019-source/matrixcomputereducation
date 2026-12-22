@@ -32,4 +32,8 @@ urlpatterns = [
     path("reports/finance/", RedirectView.as_view(pattern_name="reports:finance", query_string=True), name="report_finance"),
     path("reports/overdue/", RedirectView.as_view(pattern_name="reports:overdue", query_string=True), name="report_overdue"),
     path("api/available-trainers/", views.AvailableTrainersAPIView.as_view(), name="api_available_trainers"),
+
+    path("enrollment/<int:pk>/request-transfer/", views.SubmitBatchTransferView.as_view(), name="request_batch_transfer"),
+    path("batch-transfers/", views.BatchTransferListView.as_view(), name="batch_transfer_list"),
+    path("batch-transfers/<int:pk>/review/", views.BatchTransferReviewView.as_view(), name="review_batch_transfer"),
 ]

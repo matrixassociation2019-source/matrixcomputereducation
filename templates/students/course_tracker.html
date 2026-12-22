@@ -13,6 +13,13 @@
         Extension Approvals {% if pending_ext_count %}({{ pending_ext_count }}){% endif %}
       </a>
     {% endif %}
+
+    {% if request.user.is_manager %}
+       <a href="{% url 'students:batch_transfer_list' %}?status=PENDING" class="btn btn-dark">
+         Batch Transfers {% if pending_transfer_count %}({{ pending_transfer_count }}){% endif %}
+       </a>
+    {% endif %}
+
     <a href="{% url 'students:student_list' %}" class="btn btn-outline">All Students</a>
   </div>
 </div>
@@ -98,6 +105,16 @@
                 <br><small style="color:#065f46; font-weight:600;">{{ sc.working_days_delta }} working day(s) left</small>
               {% endif %}
             {% endif %}
+
+            {% for tr in sc.transfer_requests.all %}
+               {% if tr.status == 'PENDING' %}
+                 <div style="margin-top:4px;">
+                   <span class="badge" style="background:#eff6ff; color:#1d4ed8;">
+                     Transfer Pending &rarr; {{ tr.to_center.name }} / {{ tr.to_batch.name }}
+                   </span>
+                 </div>
+               {% endif %}
+            {% endfor %}
           </td>
           <td>
             <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
@@ -116,6 +133,13 @@
                 {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_course_manager %}
                   <a href="{% url 'students:enrollment_update' sc.pk %}" class="btn btn-dark btn-sm">Edit / Complete</a>
                 {% endif %}
+              {% endif %}
+
+              {% if sc.status == 'ACTIVE' or sc.status == 'ON_HOLD' %}
+                 <a href="{% url 'students:request_batch_transfer' sc.pk %}?next={{ request.get_full_path|urlencode }}"
+                    class="btn btn-outline btn-sm">
+                   {% if request.user.is_manager %}Transfer Batch{% else %}Request Transfer{% endif %}
+                 </a>
               {% endif %}
 
               <button type="button"

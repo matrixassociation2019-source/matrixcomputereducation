@@ -239,6 +239,17 @@
                 </div>
               {% endif %}
             {% endfor %}
+
+            {% for tr in e.transfer_requests.all %}
+           {% if tr.status == 'PENDING' %}
+             <div style="margin-top:4px;">
+               <span class="badge" style="background:#eff6ff; color:#1d4ed8;">
+                 Transfer Pending &rarr; {{ tr.to_center.name }} / {{ tr.to_batch.name }}
+               </span>
+             </div>
+           {% endif %}
+         {% endfor %}
+
           </td>
 
           <td>
@@ -258,6 +269,15 @@
               {% elif e.status == 'ACTIVE' %}
                 {% if request.user.is_manager or request.user.is_course_manager or request.user.is_batch_manager or request.user.is_trainer or request.user.is_counsellor %}
                   <a href="{% url 'students:request_extension' e.pk %}?next={{ request.path }}" class="btn btn-outline btn-sm">+ Extend Days</a>
+                {% endif %}
+              {% endif %}
+
+              {% if e.status == 'ACTIVE' or e.status == 'ON_HOLD' %}
+                {% if request.user.is_manager or request.user.is_batch_manager or request.user.is_course_manager or request.user.is_trainer or request.user.is_counsellor %}
+                  <a href="{% url 'students:request_batch_transfer' e.pk %}?next={{ request.path }}"
+                  class="btn btn-outline btn-sm">
+                    {% if request.user.is_manager %}Transfer Batch{% else %}Request Transfer{% endif %}
+                  </a>
                 {% endif %}
               {% endif %}
 
@@ -439,7 +459,7 @@
           </td>
         </tr>
       {% empty %}
-        <tr><td colspan="5">No exams registered for this student yet.</td></tr>
+        <tr><td colspan="6">No exams registered for this student yet.</td></tr>
       {% endfor %}
     </tbody>
   </table>

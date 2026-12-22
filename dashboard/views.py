@@ -151,6 +151,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 "fee_settlement": _safe_url("exams:fee_settlement"),
                 "course_tracker": _safe_url("students:course_tracker"),
                 "extension_list": _safe_url("students:extension_list"),
+                "batch_transfer_list": _safe_url("students:batch_transfer_list", query="status=PENDING"),
                 "fee_change_list": _safe_url(
                     "students:fee_change_list",
                     "students:fee_change_requests",
@@ -237,7 +238,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
     def _build_quick_actions(self, is_manager, is_counsellor, is_trainer, is_exam_manager, is_batch_manager):
         actions = []
         if is_manager or is_counsellor:
-            adm_url = _safe_url("students:student_create", "students:student_admission", "students:student_add")
+            adm_url = _safe_url("students:student_admit","students:student_create", "students:student_admission", "students:student_add")
             if adm_url:
                 actions.append({"label": "+ New Admission", "url": adm_url, "style": "btn-primary"})
         if is_trainer or is_batch_manager:
@@ -318,9 +319,14 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             nudged_ids = set(
                 WhatsAppLog.objects.filter(
                     event_code="UNMARKED_ATTENDANCE_NUDGE",
-                    sent_at__date=today,
                     target_user_id__in=trainer_ids,
-                ).values_list("target_user_id", flat=True)
+                    status__in=[WhatsAppLog.Status.OPENED_WAME, WhatsAppLog.Status.SENT],
+                )
+                .filter(
+                    Q(reference_key__endswith=f":{today.isoformat()}")
+                    | Q(reference_key="", sent_at__date=today)
+                )
+                .values_list("target_user_id", flat=True)
             )
         for t in unmarked_trainers:
             t["nudged_today"] = t["key"].isdigit() and int(t["key"]) in nudged_ids
@@ -376,9 +382,10 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         }
 
     def _build_course_and_approval_alerts(
-        self, user, is_manager, is_counsellor, is_trainer, is_course_manager, is_batch_manager
+            self, user, is_manager, is_counsellor, is_trainer, is_course_manager, is_batch_manager
     ):
-        sc_qs = StudentCourse.objects.select_related("student", "course")
+        today = timezone.localdate()
+        sc_qs = StudentCourse.objects.all()
         if not (is_manager or is_course_manager or is_batch_manager):
             role_q = Q()
             if is_counsellor:
@@ -387,24 +394,30 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 role_q |= Q(trainer=user)
             sc_qs = sc_qs.filter(role_q).distinct()
 
-        pending_start = sc_qs.filter(status="PENDING").count()
-        on_hold = sc_qs.filter(status="ON_HOLD").count()
-        overdue_courses = sum(1 for sc in sc_qs.filter(status="ACTIVE") if getattr(sc, "is_overdue", False))
+        pending_start = sc_qs.filter(status=StudentCourse.Status.PENDING).count()
+        on_hold = sc_qs.filter(status=StudentCourse.Status.ON_HOLD).count()
+        overdue_courses = sc_qs.filter(
+            status=StudentCourse.Status.ACTIVE,
+            expected_end_date__lt=today,
+            completion_date__isnull=True,
+        ).count()
 
         ext_requests = 0
         if is_manager or is_course_manager:
             ext_requests = (
-                _safe_pending_model_count("students", "CourseExtensionRequest")
-                or _safe_pending_model_count("students", "DurationExtensionRequest")
+                    _safe_pending_model_count("students", "CourseExtensionRequest")
+                    or _safe_pending_model_count("students", "DurationExtensionRequest")
             )
 
         fee_change_requests = 0
+        batch_transfer_requests = 0
         if is_manager:
             fee_change_requests = (
-                _safe_pending_model_count("accounts", "FeeChangeRequest")
-                or _safe_pending_model_count("students", "FeeChangeRequest")
-                or _safe_pending_model_count("students", "StudentFeeChangeRequest")
+                    _safe_pending_model_count("accounts", "FeeChangeRequest")
+                    or _safe_pending_model_count("students", "FeeChangeRequest")
+                    or _safe_pending_model_count("students", "StudentFeeChangeRequest")
             )
+            batch_transfer_requests = _safe_pending_model_count("students", "BatchTransferRequest")
 
         return {
             "pending_start": pending_start,
@@ -412,6 +425,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             "overdue_courses": overdue_courses,
             "ext_requests": ext_requests,
             "fee_change_requests": fee_change_requests,
+            "batch_transfer_requests": batch_transfer_requests,
         }
 
     def _build_exam_and_cert_desk(self, user, today, is_manager, is_exam_manager, is_trainer):
@@ -460,9 +474,13 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 row["trainer"]: row["total"]
                 for row in handover_qs.values("trainer").annotate(total=Sum("amount"))
             }
-            trainers_holding_cash = sum(
-                1 for tid, amt in taken_by_t.items() if (amt - given_by_t.get(tid, Decimal("0.00"))) > 0
-            )
+            per_trainer_pending = [
+                amt - given_by_t.get(tid, Decimal("0.00"))
+                for tid, amt in taken_by_t.items()
+                if (amt - given_by_t.get(tid, Decimal("0.00"))) > 0
+            ]
+            trainers_holding_cash = len(per_trainer_pending)
+            pending_with_trainers = sum(per_trainer_pending, Decimal("0.00"))
 
         certs_qs = Certificate.objects.all()
         if not is_full_exam and is_trainer:
@@ -502,56 +520,25 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         if is_manager:
             ext_cnt = course_alerts["ext_requests"] if course_alerts else 0
             fee_cnt = course_alerts["fee_change_requests"] if course_alerts else 0
+            transfer_cnt = course_alerts["batch_transfer_requests"] if course_alerts else 0
             cash_cnt = exam_cert_desk["trainers_holding_cash"] if exam_cert_desk else 0
-            pending_mgr_actions = ext_cnt + fee_cnt + cash_cnt
+            pending_mgr_actions = ext_cnt + fee_cnt + transfer_cnt + cash_cnt
 
-            if fee_cnt > 0:
-                pending_url = _safe_url("students:fee_change_list", "students:fee_change_requests", "students:fee_request_list")
+            if transfer_cnt > 0:
+                pending_url = _safe_url("students:batch_transfer_list", query="status=PENDING")
+            elif fee_cnt > 0:
+                pending_url = _safe_url("students:fee_change_list", "students:fee_change_requests",
+                                        "students:fee_request_list")
             elif ext_cnt > 0:
                 pending_url = _safe_url("students:extension_list")
             elif cash_cnt > 0:
                 pending_url = _safe_url("exams:fee_settlement")
             else:
-                pending_url = _safe_url("students:extension_list") or _safe_url("exams:fee_settlement")
-
-            return [
-                {
-                    "label": "Collected Today",
-                    "value": f"₹{finance_today['collected_today']:,.0f}",
-                    "sub": f"Main ₹{finance_today['main_today']:,.0f} • Exam ₹{finance_today['exam_today']:,.0f}",
-                    "accent": "#059669",
-                    "url": _safe_url("reports:finance", query="preset=today"),
-                },
-                {
-                    "label": "Today's Attendance",
-                    "value": f"{att_summary['came_today']} / {att_summary['active_students']}",
-                    "sub": (
-                        "Sunday — Weekly Off"
-                        if is_sunday
-                        else (
-                            f"{att_summary['unmarked_students']} student(s) unmarked"
-                            if att_summary["unmarked_students"] > 0
-                            else "All active students marked"
-                        )
-                    ),
-                    "accent": "#dc2626" if (att_summary["unmarked_students"] > 0 and not is_sunday) else "#2563eb",
-                    "url": _safe_url("reports:attendance_monitor"),
-                },
-                {
-                    "label": "Overdue Fees",
-                    "value": f"₹{finance_today['overdue_amount']:,.0f}",
-                    "sub": f"{finance_today['overdue_count']} installment(s) • {finance_today['overdue_students']} student(s)",
-                    "accent": "#dc2626" if finance_today["overdue_count"] > 0 else "#059669",
-                    "url": _safe_url("reports:overdue"),
-                },
-                {
-                    "label": "Pending Manager Actions",
-                    "value": str(pending_mgr_actions),
-                    "sub": f"Ext: {ext_cnt} • Fee Req: {fee_cnt} • Cash Handovers: {cash_cnt}",
-                    "accent": "#d97706" if pending_mgr_actions > 0 else "#059669",
-                    "url": pending_url,
-                },
-            ]
+                pending_url = (
+                        _safe_url("students:batch_transfer_list")
+                        or _safe_url("students:extension_list")
+                        or _safe_url("exams:fee_settlement")
+                )
 
         if is_counsellor and finance_today:
             my_active = Student.objects.filter(counsellor=user, status="ACTIVE").count()
@@ -584,6 +571,13 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                     "accent": "#d97706",
                     "url": _safe_url("students:course_tracker"),
                 },
+                {
+                    "label": "Pending Manager Actions",
+                    "value": str(pending_mgr_actions),
+                    "sub": f"Transfers: {transfer_cnt} • Fee: {fee_cnt} • Ext: {ext_cnt} • Cash: {cash_cnt}",
+                    "accent": "#d97706" if pending_mgr_actions > 0 else "#059669",
+                    "url": pending_url,
+                }
             ]
 
         if is_trainer and att_summary and exam_cert_desk:

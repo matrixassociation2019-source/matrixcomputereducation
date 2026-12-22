@@ -343,6 +343,8 @@ class EmployeeUpdateView(RoleRequiredMixin, View):
                 shift_formset.save()
             messages.success(request, f"Updated profile, centers, and shifts for {emp.full_name}.")
             return redirect("employees:employee_detail", pk=emp.pk)
+
+        messages.error(request, "Could not save changes. Please check the highlighted fields below.")
         return render(
             request,
             self.template_name,
