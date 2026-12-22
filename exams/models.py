@@ -178,7 +178,13 @@ class StudentExam(models.Model):
     )
     fee_collected_date = models.DateField(null=True, blank=True, db_index=True)
     fee_receipt_no = models.CharField(max_length=30, blank=True, editable=False)
-
+    exam_receipt_no = models.CharField(
+        max_length=50,
+        blank=True,
+        default="",
+        db_index=True,
+        help_text="Exam fee receipt number entered by trainer.",
+    )
     remarks = models.CharField(max_length=255, blank=True)
     registered_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="exams_registered"
@@ -253,14 +259,6 @@ class StudentExam(models.Model):
         super().save(*args, **kwargs)
 
         # Auto-create Certificate record in the separate `certificates` app on pass
-        if (
-            self.status == self.Status.COMPLETED
-            and self.is_passed
-            and self.session.exam_type.grants_certificate
-        ):
-            Certificate = apps.get_model("certificates", "Certificate")
-            Certificate.objects.get_or_create(student_exam=self)
-
         if (
                 self.status == self.Status.COMPLETED
                 and self.is_passed

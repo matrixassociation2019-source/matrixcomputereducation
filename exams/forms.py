@@ -34,7 +34,6 @@ class ExamSessionForm(forms.ModelForm):
         fields = ["title", "exam_date", "start_time", "end_time", "assigned_trainer", "center", "status", "remarks"]
         widgets = {
             "title": forms.TextInput(attrs={"class": "form-control", "placeholder": "e.g., Saturday Evening Exam"}),
-            "exam_type": forms.Select(attrs={"class": "form-control"}),
             "exam_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
             "start_time": forms.TimeInput(attrs={"class": "form-control", "type": "time"}),
             "end_time": forms.TimeInput(attrs={"class": "form-control", "type": "time"}),
@@ -66,6 +65,7 @@ class StudentExamRegistrationForm(forms.ModelForm):
             "exam_fee_mode",
             "fee_collected_by",
             "remarks",
+            "exam_receipt_no",
         ]
         widgets = {
             "session": forms.Select(attrs={"class": "form-control"}),
@@ -78,6 +78,9 @@ class StudentExamRegistrationForm(forms.ModelForm):
             "exam_fee_mode": forms.Select(attrs={"class": "form-control"}),
             "fee_collected_by": forms.Select(attrs={"class": "form-control"}),
             "remarks": forms.TextInput(attrs={"class": "form-control", "placeholder": "Optional note..."}),
+            "exam_receipt_no": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., EXM-2045"}
+            ),
         }
 
     def __init__(self, *args, user=None, **kwargs):
@@ -111,6 +114,11 @@ class StudentExamRegistrationForm(forms.ModelForm):
                 + (f" ⚠ Main Fee Due: ₹{obj.student.remaining_fee}" if obj.student.remaining_fee > 0 else "")
             )
         )
+        if user and not (user.is_manager or user.is_trainer):
+            self.fields["exam_receipt_no"].disabled = True
+
+    def clean_exam_receipt_no(self):
+        return (self.cleaned_data.get("exam_receipt_no") or "").strip().upper()
 
 
 class ExamManagerEvaluateForm(forms.ModelForm):
@@ -128,6 +136,7 @@ class ExamManagerEvaluateForm(forms.ModelForm):
             "exam_fee_mode",
             "fee_collected_by",
             "remarks",
+            "exam_receipt_no"
         ]
         widgets = {
             "session": forms.Select(attrs={"class": "form-control"}),
@@ -140,6 +149,9 @@ class ExamManagerEvaluateForm(forms.ModelForm):
             "exam_fee_mode": forms.Select(attrs={"class": "form-control"}),
             "fee_collected_by": forms.Select(attrs={"class": "form-control"}),
             "remarks": forms.TextInput(attrs={"class": "form-control"}),
+            "exam_receipt_no": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g., EXM-2045"}
+            ),
         }
 
     def __init__(self, *args, **kwargs):

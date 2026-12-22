@@ -14,8 +14,11 @@
 
     <div class="form-group"><label class="form-label">Exam Session (Date &amp; Timing)</label>{{ form.session }}</div>
     <div class="form-group"><label class="form-label">Completed Student &amp; Course</label>{{ form.student_course }}</div>
+    <div class="form-row">
+    <div class="form-group"><label class="form-label" for="{{ form.exam_receipt_no.id_for_label }}">Exam Receipt No.</label>{{ form.exam_receipt_no }}
+          <div class="field-error">{{ form.exam_receipt_no.errors|striptags }}</div></div>
     <div class="form-group"><label class="form-label">Assigned Practical Topic / Task</label>{{ form.practical_topic }}</div>
-
+    </div>
     <div class="form-row">
       <div class="form-group"><label class="form-label">Exam Fee (&#8377;)</label>{{ form.exam_fee }}</div>
       <div class="form-group"><label class="form-label">Exam Fee Status</label>{{ form.exam_fee_status }}</div>

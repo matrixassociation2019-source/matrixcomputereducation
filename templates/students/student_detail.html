@@ -377,6 +377,7 @@
     <thead>
       <tr>
         <th>Course &amp; Exam Session</th>
+        <th>Receipt No.</th>
         <th>Practical Topic</th>
         <th>Marks &amp; Grade</th>
         <th>Exam Fee (&#8377;250)</th>
@@ -393,6 +394,7 @@
               {{ ex.session.exam_date|date:"d M Y" }} ({{ ex.session.start_time|time:"h:i A" }}&ndash;{{ ex.session.end_time|time:"h:i A" }})
             </small>
           </td>
+          <td>{{ ex.exam_receipt_no|default:"—" }}</td>
           <td style="font-size:0.84rem;">{{ ex.practical_topic }}</td>
           <td style="font-size:0.84rem;">
             T: <strong>{{ ex.theory_marks|default:"—" }}</strong>/{{ ex.exam_type.max_theory_marks }} |

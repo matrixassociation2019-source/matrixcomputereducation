@@ -213,7 +213,7 @@ class StudentExamRegisterView(RoleRequiredMixin, View):
         initial = {}
         session_id = request.GET.get("session")
         if session_id:
-            session = ExamSession.objects.filter(pk=session_id).select_related("exam_type").first()
+            session = ExamSession.objects.filter(pk=session_id).first()
             if session:
                 initial["session"] = session
                 initial["exam_fee"] = Decimal("250.00")
