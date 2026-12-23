@@ -21,6 +21,7 @@ staticfiles/
 # IDE settings
 .vscode/
 .idea/
+media/
 
 # Extra Files
 placeholderChips.txt
