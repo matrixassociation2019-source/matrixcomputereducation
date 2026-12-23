@@ -1,0 +1,414 @@
+{% extends "base.html" %}
+{% block title %}Manager Actions | Pending Approvals{% endblock %}
+
+{% block extra_css %}
+<style>
+  .ma-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 14px;
+    margin-bottom: 24px;
+  }
+  .ma-summary-card {
+    display: block;
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    padding: 14px 16px;
+    text-decoration: none;
+    color: inherit;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+  }
+  .ma-summary-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.06);
+  }
+  .ma-summary-card small {
+    font-size: 0.74rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #4b5563;
+  }
+  .ma-summary-card .ma-count {
+    font-size: 1.55rem;
+    font-weight: 800;
+    margin: 4px 0 2px;
+    color: #111;
+  }
+  .ma-section {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    margin-bottom: 22px;
+    overflow: hidden;
+  }
+  .ma-section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 14px 18px;
+    background: #f9fafb;
+    border-bottom: 1px solid #e5e7eb;
+  }
+  .ma-section-head h2 {
+    font-size: 1rem;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .ma-inline-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 190px;
+  }
+  .ma-inline-row {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .ma-empty {
+    padding: 16px 18px;
+    font-size: 0.86rem;
+    color: #065f46;
+    background: #ecfdf5;
+    font-weight: 600;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">
+      Manager Actions &amp; Pending Approvals
+      {% if counts.total > 0 %}
+        <span class="badge badge-inactive">{{ counts.total }} Pending</span>
+      {% else %}
+        <span class="badge badge-active">All Caught Up</span>
+      {% endif %}
+    </h1>
+    <p class="page-subtitle">
+      Review and act on Center/Batch transfers, Fee changes, Course extensions, and Trainer &#8377;250 cash handovers in one place.
+    </p>
+  </div>
+  <div class="action-bar">
+    <a href="{% url 'dashboard' %}" class="btn btn-outline">&larr; Command Center</a>
+  </div>
+</div>
+
+<!-- 4 Clickable Jump Cards -->
+<div class="ma-summary-grid">
+  <a href="#sec-transfers" class="ma-summary-card" style="border-top:4px solid {% if counts.transfers %}#2563eb{% else %}#059669{% endif %};">
+    <small>Batch / Center Transfers</small>
+    <div class="ma-count">{{ counts.transfers }}</div>
+    <span style="font-size:0.78rem; color:#6b7280;">Pending approval</span>
+  </a>
+
+  <a href="#sec-fees" class="ma-summary-card" style="border-top:4px solid {% if counts.fee_changes %}#dc2626{% else %}#059669{% endif %};">
+    <small>Fee Change Requests</small>
+    <div class="ma-count">{{ counts.fee_changes }}</div>
+    <span style="font-size:0.78rem; color:#6b7280;">Locked fee edits</span>
+  </a>
+
+  <a href="#sec-extensions" class="ma-summary-card" style="border-top:4px solid {% if counts.extensions %}#d97706{% else %}#059669{% endif %};">
+    <small>Course Extensions</small>
+    <div class="ma-count">{{ counts.extensions }}</div>
+    <span style="font-size:0.78rem; color:#6b7280;">Extra working days</span>
+  </a>
+
+  <a href="#sec-cash" class="ma-summary-card" style="border-top:4px solid {% if counts.cash_trainers %}#d32017{% else %}#059669{% endif %};">
+    <small>Trainer &#8377;250 Handovers</small>
+    <div class="ma-count">&#8377;{{ total_cash_pending|floatformat:0 }}</div>
+    <span style="font-size:0.78rem; color:#6b7280;">{{ counts.cash_trainers }} trainer(s) holding cash</span>
+  </a>
+</div>
+
+<!-- 1. PENDING CENTER & BATCH TRANSFERS -->
+<section id="sec-transfers" class="ma-section" style="border-top:4px solid #2563eb;">
+  <div class="ma-section-head">
+    <h2>
+      1. Center &amp; Batch Transfer Requests
+      {% if counts.transfers %}
+        <span class="badge badge-inactive">{{ counts.transfers }} Pending</span>
+      {% else %}
+        <span class="badge badge-active">0 Pending</span>
+      {% endif %}
+    </h2>
+    <a href="{% url 'students:batch_transfer_list' %}" class="btn btn-outline btn-sm">Full History &rarr;</a>
+  </div>
+
+  {% if pending_transfers %}
+    <div class="table-wrap" style="border:none; border-radius:0;">
+      <table>
+        <thead>
+          <tr>
+            <th>Student &amp; Course</th>
+            <th>Current &rarr; Requested</th>
+            <th>Requested By &amp; Reason</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for req in pending_transfers %}
+            <tr>
+              <td style="font-size:0.85rem;">
+                <a href="{% url 'students:student_detail' req.student_course.student.pk %}" style="font-weight:700; color:#111; text-decoration:none;">
+                  {{ req.student_course.student.name }}
+                </a><br>
+                <span class="badge badge-cat">{{ req.student_course.course.code }}</span> {{ req.student_course.course.name }}
+              </td>
+              <td style="font-size:0.83rem;">
+                <div>
+                  <small style="color:#6b7280;">From:</small>
+                  {{ req.from_center.name|default:"—" }} &bull; {{ req.from_batch.name|default:"—" }}
+                  {% if req.from_trainer %}<small>({{ req.from_trainer.get_full_name|default:req.from_trainer.username }})</small>{% endif %}
+                </div>
+                <div style="margin-top:3px; color:#1d4ed8;">
+                  <small style="color:#1d4ed8;">To:</small>
+                  <strong>{{ req.to_center.name }} &bull; {{ req.to_batch.name }}</strong>
+                  {% if req.to_trainer %}<small>({{ req.to_trainer.get_full_name|default:req.to_trainer.username }})</small>{% endif %}
+                </div>
+              </td>
+              <td style="font-size:0.84rem;">
+                <strong>{{ req.requested_by.get_full_name|default:req.requested_by.username }}</strong>
+                <small style="color:#6b7280;">&bull; {{ req.created_at|date:"d M, h:i A" }}</small><br>
+                {{ req.reason }}
+              </td>
+              <td>
+                <form method="post" action="{% url 'students:review_batch_transfer' req.pk %}" class="ma-inline-form">
+                  {% csrf_token %}
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}#sec-transfers">
+                  <input type="text" name="manager_remarks" class="form-control" placeholder="Optional note..." style="font-size:0.8rem; padding:4px 8px;">
+                  <div class="ma-inline-row">
+                    <button type="submit" name="action" value="approve" class="btn btn-primary btn-sm">Approve</button>
+                    <button type="submit" name="action" value="reject" class="btn btn-outline btn-sm">Reject</button>
+                  </div>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="ma-empty">No pending center or batch transfer requests.</div>
+  {% endif %}
+</section>
+
+<!-- 2. PENDING FEE CHANGE REQUESTS -->
+<section id="sec-fees" class="ma-section" style="border-top:4px solid #dc2626;">
+  <div class="ma-section-head">
+    <h2>
+      2. Student Fee Change Requests
+      {% if counts.fee_changes %}
+        <span class="badge badge-inactive">{{ counts.fee_changes }} Pending</span>
+      {% else %}
+        <span class="badge badge-active">0 Pending</span>
+      {% endif %}
+    </h2>
+    <a href="{% url 'students:fee_change_list' %}" class="btn btn-outline btn-sm">Full History &rarr;</a>
+  </div>
+
+  {% if pending_fee_requests %}
+    <div class="table-wrap" style="border:none; border-radius:0;">
+      <table>
+        <thead>
+          <tr>
+            <th>Student</th>
+            <th>Current &rarr; Requested Fee</th>
+            <th>Requested By &amp; Reason</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for req in pending_fee_requests %}
+            <tr>
+              <td style="font-size:0.85rem;">
+                {% if req.student_obj %}
+                  <a href="{% url 'students:student_detail' req.student_obj.pk %}" style="font-weight:700; color:#111; text-decoration:none;">
+                    {{ req.student_obj.name }}
+                  </a><br>
+                  <small style="color:#6b7280;">{{ req.student_obj.short_id }} &bull; Paid: &#8377;{{ req.student_obj.paid_fee }}</small>
+                {% else %}
+                  <strong>Record #{{ req.target_record_id }}</strong>
+                {% endif %}
+              </td>
+              <td style="font-size:0.86rem;">
+                <span style="color:#6b7280;">&#8377;{{ req.current_amount }}</span>
+                &rarr;
+                <strong style="color:#dc2626;">&#8377;{{ req.requested_amount }}</strong>
+              </td>
+              <td style="font-size:0.84rem;">
+                <strong>{{ req.requested_by.get_full_name|default:req.requested_by.username }}</strong>
+                <small style="color:#6b7280;">&bull; {{ req.created_at|date:"d M, h:i A" }}</small><br>
+                {{ req.reason }}
+              </td>
+              <td>
+                <form method="post" action="{% url 'students:review_fee_request' req.pk %}" class="ma-inline-form">
+                  {% csrf_token %}
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}#sec-fees">
+                  <input type="text" name="manager_remarks" class="form-control" placeholder="Optional note..." style="font-size:0.8rem; padding:4px 8px;">
+                  <div class="ma-inline-row">
+                    <button type="submit" name="action" value="approve" class="btn btn-primary btn-sm">Approve</button>
+                    <button type="submit" name="action" value="reject" class="btn btn-outline btn-sm">Reject</button>
+                  </div>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="ma-empty">No pending fee change requests.</div>
+  {% endif %}
+</section>
+
+<!-- 3. PENDING COURSE EXTENSION REQUESTS -->
+<section id="sec-extensions" class="ma-section" style="border-top:4px solid #d97706;">
+  <div class="ma-section-head">
+    <h2>
+      3. Course Extension Requests
+      {% if counts.extensions %}
+        <span class="badge badge-inactive">{{ counts.extensions }} Pending</span>
+      {% else %}
+        <span class="badge badge-active">0 Pending</span>
+      {% endif %}
+    </h2>
+    <a href="{% url 'students:extension_list' %}" class="btn btn-outline btn-sm">Full History &rarr;</a>
+  </div>
+
+  {% if pending_extensions %}
+    <div class="table-wrap" style="border:none; border-radius:0;">
+      <table>
+        <thead>
+          <tr>
+            <th>Student &amp; Course</th>
+            <th>Extra Working Days</th>
+            <th>Requested By &amp; Reason</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for req in pending_extensions %}
+            <tr>
+              <td style="font-size:0.85rem;">
+                <a href="{% url 'students:student_detail' req.student_course.student.pk %}" style="font-weight:700; color:#111; text-decoration:none;">
+                  {{ req.student_course.student.name }}
+                </a><br>
+                <span class="badge badge-cat">{{ req.student_course.course.code }}</span> {{ req.student_course.course.name }}
+                {% if req.student_course.expected_end_date %}
+                  <br><small style="color:#6b7280;">Current End: {{ req.student_course.expected_end_date|date:"d M Y" }}</small>
+                {% endif %}
+              </td>
+              <td>
+                <strong style="color:#d97706;">+{{ req.extra_days }} working days</strong>
+              </td>
+              <td style="font-size:0.84rem;">
+                <strong>{{ req.requested_by.get_full_name|default:req.requested_by.username }}</strong>
+                <small style="color:#6b7280;">&bull; {{ req.created_at|date:"d M, h:i A" }}</small><br>
+                {{ req.reason }}
+              </td>
+              <td>
+                <form method="post" action="{% url 'students:review_extension' req.pk %}" class="ma-inline-form">
+                  {% csrf_token %}
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}#sec-extensions">
+                  <input type="text" name="manager_remarks" class="form-control" placeholder="Optional note..." style="font-size:0.8rem; padding:4px 8px;">
+                  <div class="ma-inline-row">
+                    <button type="submit" name="action" value="approve" class="btn btn-primary btn-sm">Approve</button>
+                    <button type="submit" name="action" value="reject" class="btn btn-outline btn-sm">Reject</button>
+                  </div>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="ma-empty">No pending course extension requests.</div>
+  {% endif %}
+</section>
+
+<!-- 4. TRAINER ₹250 EXAM CASH HANDOVERS -->
+<section id="sec-cash" class="ma-section" style="border-top:4px solid #d32017;">
+  <div class="ma-section-head">
+    <h2>
+      4. Trainer &#8377;250 Exam Cash Handovers
+      {% if counts.cash_trainers %}
+        <span class="badge badge-inactive">&#8377;{{ total_cash_pending|floatformat:0 }} Pending</span>
+      {% else %}
+        <span class="badge badge-active">All Settled</span>
+      {% endif %}
+    </h2>
+    <a href="{% url 'exams:fee_settlement' %}" class="btn btn-outline btn-sm">Full &#8377;250 Ledger &rarr;</a>
+  </div>
+
+  {% if pending_cash_rows %}
+    <div class="table-wrap" style="border:none; border-radius:0;">
+      <table>
+        <thead>
+          <tr>
+            <th>Trainer</th>
+            <th>Taken / Settled</th>
+            <th>Pending Cash</th>
+            <th>Record Handover / Remind</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in pending_cash_rows %}
+            <tr>
+              <td>
+                <strong>{{ row.trainer_name }}</strong><br>
+                <small style="color:#6b7280;">{{ row.student_count }} exam fee(s) collected</small>
+              </td>
+              <td style="font-size:0.84rem;">
+                Taken: <strong>&#8377;{{ row.taken|floatformat:0 }}</strong><br>
+                <small style="color:#065f46;">Given: &#8377;{{ row.given|floatformat:0 }}</small>
+              </td>
+              <td>
+                <strong style="color:#dc2626; font-size:0.98rem;">&#8377;{{ row.pending|floatformat:0 }}</strong>
+              </td>
+              <td>
+                <form method="post" action="{% url 'exams:fee_settlement' %}" class="ma-inline-form">
+                  {% csrf_token %}
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}#sec-cash">
+                  <input type="hidden" name="trainer" value="{{ row.trainer.pk }}">
+                  <input type="hidden" name="handover_date" value="{{ today|date:'Y-m-d' }}">
+                  <div class="ma-inline-row">
+                    <input type="number" name="amount" value="{{ row.pending|floatformat:2 }}" step="0.01" min="1" class="form-control" style="width:105px; font-size:0.82rem; padding:4px 8px;" required>
+                    <select name="payment_mode" class="form-control" style="width:110px; font-size:0.82rem; padding:4px 6px;">
+                      {% for val, label in payment_modes %}
+                        <option value="{{ val }}">{{ label }}</option>
+                      {% endfor %}
+                    </select>
+                    <input type="text" name="remarks" class="form-control" placeholder="Note..." style="width:130px; font-size:0.82rem; padding:4px 8px;">
+                  </div>
+                  <div class="ma-inline-row">
+                    <button type="submit" class="btn btn-primary btn-sm">Record Handover</button>
+                    <button type="button"
+                            class="btn btn-wa btn-sm wa-trigger-btn"
+                            data-wa-event="EXAM_CASH_HANDOVER_REMINDER"
+                            data-target-user-id="{{ row.trainer.pk }}"
+                            data-amount="{{ row.pending|floatformat:0 }}">
+                      Remind on WA
+                    </button>
+                  </div>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="ma-empty">All trainer &#8377;250 exam fees are fully settled.</div>
+  {% endif %}
+</section>
+{% endblock %}

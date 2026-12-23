@@ -15,9 +15,17 @@ from courses.models import Course
 from employees.models import Employee
 from exams.models import ExamSession, StudentExam, TrainerFeeHandover
 from reports.utils import get_installment_meta
-from students.models import Installment, InstallmentSchedule, Student, StudentCourse
 from whatsapp.models import WhatsAppLog
-
+from accounts.mixins import RoleRequiredMixin
+from accounts.models import FeeChangeRequest, RoleChoices, User
+from students.models import (
+    BatchTransferRequest,
+    CourseExtensionRequest,
+    Installment,
+    InstallmentSchedule,
+    Student,
+    StudentCourse,
+)
 
 def _safe_url(*url_names, query=""):
     """Resolves the first matching Django URL name, returning '' if none exist."""
@@ -157,6 +165,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                     "students:fee_change_requests",
                     "students:fee_request_list",
                 ),
+                "manager_actions": _safe_url("manager_actions", "dashboard:manager_actions"),
                 "exams_list": _safe_url("exams:session_list"),
                 "certificates_list": _safe_url("certificates:certificate_list"),
             },
@@ -535,7 +544,8 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 pending_url = _safe_url("exams:fee_settlement")
             else:
                 pending_url = (
-                        _safe_url("students:batch_transfer_list")
+                        _safe_url("manager_actions", "dashboard:manager_actions")
+                        or _safe_url("students:batch_transfer_list")
                         or _safe_url("students:extension_list")
                         or _safe_url("exams:fee_settlement")
                 )
@@ -860,3 +870,133 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             })
 
         return [c for c in cards if c["url"]]
+
+class ManagerActionsView(RoleRequiredMixin, TemplateView):
+    """
+    Unified Manager Actions Hub:
+    Displays all pending Batch Transfers, Fee Change Requests, Course Extensions,
+    and Trainer ₹250 Exam Cash Handovers on one page with inline actions.
+    """
+    template_name = "dashboard/manager_actions.html"
+    allowed_roles = [RoleChoices.MANAGER]
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        today = timezone.localdate()
+
+        # 1. Pending Center & Batch Transfers
+        pending_transfers = list(
+            BatchTransferRequest.objects.filter(status=BatchTransferRequest.Status.PENDING)
+            .select_related(
+                "student_course__student",
+                "student_course__course",
+                "from_center",
+                "from_batch",
+                "from_trainer",
+                "to_center",
+                "to_batch",
+                "to_trainer",
+                "requested_by",
+            )
+            .order_by("created_at")
+        )
+
+        # 2. Pending Fee Change Requests (batch-load linked Student objects cleanly)
+        pending_fee_requests = list(
+            FeeChangeRequest.objects.filter(status=FeeChangeRequest.Status.PENDING)
+            .select_related("requested_by")
+            .order_by("created_at")
+        )
+        fee_student_ids = [
+            r.target_record_id
+            for r in pending_fee_requests
+            if r.target_type == FeeChangeRequest.TargetType.COURSE_FEE and r.target_record_id
+        ]
+        students_by_id = Student.objects.in_bulk(fee_student_ids) if fee_student_ids else {}
+        for req in pending_fee_requests:
+            req.student_obj = students_by_id.get(req.target_record_id)
+
+        # 3. Pending Course Extension Requests
+        pending_extensions = list(
+            CourseExtensionRequest.objects.filter(status=CourseExtensionRequest.Status.PENDING)
+            .select_related(
+                "student_course__student",
+                "student_course__course",
+                "student_course__batch",
+                "requested_by",
+            )
+            .order_by("created_at")
+        )
+
+        # 4. Trainers Holding Unsettled ₹250 Exam Cash
+        taken_rows = (
+            StudentExam.objects.filter(
+                exam_fee_status=StudentExam.FeeStatus.COLLECTED_BY_TRAINER,
+                fee_collected_by__isnull=False,
+            )
+            .exclude(status=StudentExam.Status.CANCELLED)
+            .values("fee_collected_by")
+            .annotate(total=Sum("exam_fee"), student_count=Count("id"))
+        )
+        given_map = {
+            row["trainer"]: row["total"] or Decimal("0.00")
+            for row in TrainerFeeHandover.objects.values("trainer").annotate(total=Sum("amount"))
+        }
+
+        pending_trainer_ids = [
+            row["fee_collected_by"]
+            for row in taken_rows
+            if ((row["total"] or Decimal("0.00")) - given_map.get(row["fee_collected_by"], Decimal("0.00"))) > 0
+        ]
+        trainers_by_id = (
+            User.objects.filter(pk__in=pending_trainer_ids)
+            .select_related("employee_profile")
+            .in_bulk()
+            if pending_trainer_ids
+            else {}
+        )
+
+        pending_cash_rows = []
+        total_cash_pending = Decimal("0.00")
+        for row in taken_rows:
+            tid = row["fee_collected_by"]
+            taken = row["total"] or Decimal("0.00")
+            given = given_map.get(tid, Decimal("0.00"))
+            pending = taken - given
+            if pending > 0 and tid in trainers_by_id:
+                t_user = trainers_by_id[tid]
+                total_cash_pending += pending
+                pending_cash_rows.append({
+                    "trainer": t_user,
+                    "trainer_name": t_user.get_full_name().strip() or t_user.username,
+                    "student_count": row["student_count"],
+                    "taken": taken,
+                    "given": given,
+                    "pending": pending,
+                })
+        pending_cash_rows.sort(key=lambda r: r["pending"], reverse=True)
+
+        counts = {
+            "transfers": len(pending_transfers),
+            "fee_changes": len(pending_fee_requests),
+            "extensions": len(pending_extensions),
+            "cash_trainers": len(pending_cash_rows),
+            "total": (
+                len(pending_transfers)
+                + len(pending_fee_requests)
+                + len(pending_extensions)
+                + len(pending_cash_rows)
+            ),
+        }
+
+        context.update({
+            "today": today,
+            "counts": counts,
+            "pending_transfers": pending_transfers,
+            "pending_fee_requests": pending_fee_requests,
+            "pending_extensions": pending_extensions,
+            "pending_cash_rows": pending_cash_rows,
+            "total_cash_pending": total_cash_pending,
+            "payment_modes": StudentExam.PaymentMode.choices,
+        })
+        return context

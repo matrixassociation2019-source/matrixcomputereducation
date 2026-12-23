@@ -423,4 +423,7 @@ class TrainerFeeSettlementView(RoleRequiredMixin, View):
             )
         else:
             messages.error(request, "Please check the handover form details and try again.")
+        next_url = (request.POST.get("next") or "").strip()
+        if next_url.startswith("/") and not next_url.startswith("//"):
+            return redirect(next_url)
         return redirect("exams:fee_settlement")

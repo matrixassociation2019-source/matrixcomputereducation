@@ -512,6 +512,9 @@ class FeeChangeRequestReviewView(RoleRequiredMixin, View):
             fee_req.save()
             messages.info(request, "Fee change request rejected.")
 
+        next_url = (request.POST.get("next") or "").strip()
+        if next_url.startswith("/") and not next_url.startswith("//"):
+            return redirect(next_url)
         return redirect("students:fee_change_list")
 
 
@@ -901,6 +904,9 @@ class CourseExtensionReviewView(RoleRequiredMixin, View):
             ext.save()
             messages.info(request, "Extension request rejected.")
 
+        next_url = (request.POST.get("next") or "").strip()
+        if next_url.startswith("/") and not next_url.startswith("//"):
+            return redirect(next_url)
         return redirect("students:extension_list")
 
 class SubmitBatchTransferView(RoleRequiredMixin, View):

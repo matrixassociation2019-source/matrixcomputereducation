@@ -83,6 +83,18 @@
               <a href="{% url 'employees:employee_list' %}" class="{% if app == 'employees' %}active{% endif %}">Employees</a>
             {% endif %}
 
+            {% if request.user.is_manager %}
+              <a href="{% url 'manager_actions' %}" class="{% if url_name == 'manager_actions' %}active{% endif %}">
+                Manager Actions
+                {% if nav_pending.total %}
+                  <span class="nav-count-badge"
+                        title="Transfers: {{ nav_pending.batch_transfers }} | Fee: {{ nav_pending.fee_changes }} | Ext: {{ nav_pending.extensions }} | Cash: {{ nav_pending.cash_handovers }}">
+                    {{ nav_pending.total }}
+                  </span>
+                {% endif %}
+              </a>
+            {% endif %}
+
             <a href="{% url 'whatsapp:hub' %}" class="{% if app == 'whatsapp' %}active{% endif %}">WhatsApp</a>
           </div>
         {% endwith %}

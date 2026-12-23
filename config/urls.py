@@ -19,12 +19,11 @@ from django.conf.urls.static import static
 
 from django.contrib import admin
 from django.urls import path,include
-from dashboard.views import DashboardView
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('accounts/',include("accounts.urls")),
-    path("", DashboardView.as_view(), name="dashboard"),
+    path("",include("dashboard.urls")),
     path("centers/", include("centers.urls")),
     path("courses/", include("courses.urls")),
     path("enquiries/", include("enquiries.urls")),
