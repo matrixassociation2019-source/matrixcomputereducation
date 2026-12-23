@@ -8,6 +8,12 @@
     display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
     border: 1px solid #d1d5db; border-radius: 6px; background: #f9fafb;
     font-size: 0.85rem; font-weight: 600; cursor: pointer;
+    transition: background 0.12s ease, border-color 0.12s ease;
+  }
+  .role-checkbox-grid label:has(input:checked) {
+    background: #eff6ff;
+    border-color: #2563eb;
+    color: #1d4ed8;
   }
   .shift-card {
     background: #f9fafb;
@@ -56,6 +62,11 @@
 
   <form method="post">
     {% csrf_token %}
+    {% if form.errors or shift_formset.errors or shift_formset.non_form_errors %}
+      <div class="alert alert-error" style="margin-bottom:14px;">
+        Please fix the highlighted errors below before saving.
+      </div>
+    {% endif %}
     {% if form.non_field_errors %}
       <div class="alert alert-error">{{ form.non_field_errors|striptags }}</div>
     {% endif %}
@@ -110,27 +121,29 @@
       <div class="role-checkbox-grid">
         {% for checkbox in form.roles %}
           <label>{{ checkbox.tag }} {{ checkbox.choice_label }}</label>
+        {% empty %}
+          <small style="color:#dc2626;">No roles configured in RoleChoices.</small>
         {% endfor %}
       </div>
       <div class="field-error">{{ form.roles.errors|striptags }}</div>
     </div>
 
     <div id="trainer-courses-section" class="form-group" style="display:none; background:#f9fafb; border:1px solid #e5e7eb; border-radius:8px; padding:12px 14px; margin-top:12px;">
-  <label class="form-label" style="margin-bottom:8px;">
-    Courses This Trainer Teaches
-    <small style="font-weight:400; color:#6b7280;">(Shown on Course Detail pages)</small>
-  </label>
-  <div style="display:flex; flex-wrap:wrap; gap:8px;">
-    {% for cb in form.teaching_courses %}
-      <label style="display:inline-flex; align-items:center; gap:6px; padding:5px 10px; background:#fff; border:1px solid #d1d5db; border-radius:6px; font-size:0.82rem; font-weight:600; cursor:pointer;">
-        {{ cb.tag }} {{ cb.choice_label }}
+      <label class="form-label" style="margin-bottom:8px;">
+        Courses This Trainer Teaches
+        <small style="font-weight:400; color:#6b7280;">(Shown on Course Detail pages)</small>
       </label>
-    {% empty %}
-      <small style="color:#6b7280;">No active courses available yet.</small>
-    {% endfor %}
-  </div>
-  <div class="field-error">{{ form.teaching_courses.errors|striptags }}</div>
-</div>
+      <div class="role-checkbox-grid">
+        {% for cb in form.teaching_courses %}
+          <label style="background:#fff; font-size:0.82rem; padding:5px 10px;">
+            {{ cb.tag }} {{ cb.choice_label }}
+          </label>
+        {% empty %}
+          <small style="color:#6b7280;">No active courses available yet.</small>
+        {% endfor %}
+      </div>
+      <div class="field-error">{{ form.teaching_courses.errors|striptags }}</div>
+    </div>
 
     <!-- 2. EMPLOYMENT & HR DETAILS -->
     <h3 style="font-size:0.95rem; margin:18px 0 10px; padding-bottom:6px; border-bottom:1px solid #e5e7eb;">
@@ -140,14 +153,17 @@
       <div class="form-group">
         <label class="form-label">Designation / Job Title</label>
         {{ form.designation }}
+        <div class="field-error">{{ form.designation.errors|striptags }}</div>
       </div>
       <div class="form-group">
         <label class="form-label">Employment Type</label>
         {{ form.employment_type }}
+        <div class="field-error">{{ form.employment_type.errors|striptags }}</div>
       </div>
       <div class="form-group">
         <label class="form-label">Primary Center</label>
         {{ form.primary_center }}
+        <div class="field-error">{{ form.primary_center.errors|striptags }}</div>
       </div>
     </div>
 
@@ -156,6 +172,8 @@
       <div class="role-checkbox-grid">
         {% for checkbox in form.assigned_centers %}
           <label>{{ checkbox.tag }} {{ checkbox.choice_label }}</label>
+        {% empty %}
+          <small style="color:#6b7280;">No active centers available yet.</small>
         {% endfor %}
       </div>
       <div class="field-error">{{ form.assigned_centers.errors|striptags }}</div>
@@ -165,14 +183,17 @@
       <div class="form-group">
         <label class="form-label">Joining Date</label>
         {{ form.joining_date }}
+        <div class="field-error">{{ form.joining_date.errors|striptags }}</div>
       </div>
       <div class="form-group">
         <label class="form-label">Monthly Salary (&#8377;)</label>
         {{ form.monthly_salary }}
+        <div class="field-error">{{ form.monthly_salary.errors|striptags }}</div>
       </div>
       <div class="form-group">
         <label class="form-label">ID Proof Reference</label>
         {{ form.id_proof_note }}
+        <div class="field-error">{{ form.id_proof_note.errors|striptags }}</div>
       </div>
     </div>
 
@@ -184,10 +205,12 @@
       <div class="form-group">
         <label class="form-label">Mobile Number</label>
         {{ form.mobile_no }}
+        <div class="field-error">{{ form.mobile_no.errors|striptags }}</div>
       </div>
       <div class="form-group">
         <label class="form-label">Alternate Phone</label>
         {{ form.alternate_phone }}
+        <div class="field-error">{{ form.alternate_phone.errors|striptags }}</div>
       </div>
     </div>
 
@@ -195,20 +218,24 @@
       <div class="form-group">
         <label class="form-label">Emergency Contact Name</label>
         {{ form.emergency_contact_name }}
+        <div class="field-error">{{ form.emergency_contact_name.errors|striptags }}</div>
       </div>
       <div class="form-group">
         <label class="form-label">Emergency Contact Phone</label>
         {{ form.emergency_contact_phone }}
+        <div class="field-error">{{ form.emergency_contact_phone.errors|striptags }}</div>
       </div>
     </div>
 
     <div class="form-group">
       <label class="form-label">Residential Address</label>
       {{ form.address }}
+      <div class="field-error">{{ form.address.errors|striptags }}</div>
     </div>
     <div class="form-group">
       <label class="form-label">HR Remarks / Notes</label>
       {{ form.notes }}
+      <div class="field-error">{{ form.notes.errors|striptags }}</div>
     </div>
 
     <!-- 4. DUTY SHIFT TIMINGS (DYNAMIC + ADD SHIFT) -->
@@ -369,7 +396,8 @@
     if (!section) return;
 
     function toggleTrainerCourses() {
-      const trainerCb = document.querySelector('input[name="roles"][value="TRAINER"]');
+      const roleInputs = Array.from(document.querySelectorAll('input[name="roles"]'));
+      const trainerCb = roleInputs.find((cb) => cb.value.toUpperCase() === "TRAINER");
       const isTrainer = Boolean(trainerCb && trainerCb.checked);
       section.style.display = isTrainer ? "block" : "none";
       section.querySelectorAll('input[name="teaching_courses"]').forEach((cb) => {

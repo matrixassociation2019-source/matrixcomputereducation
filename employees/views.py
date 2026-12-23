@@ -2,6 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from django.contrib import messages
+from django.contrib.auth import update_session_auth_hash
 from django.db import transaction
 from django.db.models import Count, ProtectedError, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
@@ -12,29 +13,94 @@ from accounts.mixins import RoleRequiredMixin
 from accounts.models import RoleChoices, User
 from attendance.models import Attendance, StaffShift, StaffTimeLog
 from centers.models import Center
+from enquiries.models import Enquiry, FollowUpLog, LeadImportBatch
 from exams.models import ExamSession, StudentExam, TrainerFeeHandover
 from reports.utils import get_installment_meta, get_student_fee_totals
-from students.models import Installment, InstallmentSchedule, Student, StudentCourse
+from students.models import (
+    BatchTransferRequest,
+    CourseExtensionRequest,
+    Installment,
+    InstallmentSchedule,
+    Student,
+    StudentActivity,
+    StudentCourse,
+)
+from whatsapp.models import WhatsAppLog
 
 from .forms import (
     EmployeeCreateForm,
     EmployeePasswordResetForm,
     EmployeeUpdateForm,
-    get_role_choices,
     StaffShiftForm,
-    StaffShiftFormSet
+    StaffShiftFormSet,
+    get_role_choices,
 )
 from .models import Employee
 
 
+def _format_form_errors(form) -> str:
+    """Formats Django form errors cleanly without raw '* ' bullet prefixes."""
+    parts = []
+    for field_name, errs in form.errors.items():
+        if field_name == "__all__":
+            parts.extend(errs)
+        else:
+            field = form.fields.get(field_name)
+            label = (field.label if field and field.label else field_name.replace("_", " ").title())
+            parts.append(f"{label}: {' '.join(errs)}")
+    return " | ".join(parts)
+
+
+def _sync_shift_centers(emp: Employee):
+    """Ensures every active shift's center is linked in emp.assigned_centers."""
+    shift_center_ids = list(
+        StaffShift.objects.filter(staff=emp.user, is_active=True, center__isnull=False)
+        .values_list("center_id", flat=True)
+        .distinct()
+    )
+    if shift_center_ids:
+        emp.assigned_centers.add(*shift_center_ids)
+
+
 def _get_linked_record_blockers(user: User) -> list[tuple[str, int]]:
     """
-    Checks operational records tied to this user.
+    Checks all operational & audit records tied to this user.
     If any exist, permanent delete is blocked and Manager is guided to Deactivate instead.
     """
     checks = [
-        ("Assigned Students (as Counsellor)", Student.objects.filter(counsellor=user).count()),
+        (
+            "Students (Counsellor / Referrer)",
+            Student.objects.filter(Q(counsellor=user) | Q(referred_by_trainer=user)).count(),
+        ),
         ("Assigned Courses (as Trainer)", StudentCourse.objects.filter(trainer=user).count()),
+        (
+            "Enquiries (Counsellor / TeleCaller / Referrer / Creator)",
+            Enquiry.objects.filter(
+                Q(assigned_counsellor=user)
+                | Q(assigned_telecaller=user)
+                | Q(referred_by_trainer=user)
+                | Q(created_by=user)
+            ).count(),
+        ),
+        ("Enquiry Follow-Up Call Logs", FollowUpLog.objects.filter(actor=user).count()),
+        (
+            "Bulk Lead Import Batches",
+            LeadImportBatch.objects.filter(
+                Q(uploaded_by=user) | Q(assigned_counsellor=user) | Q(assigned_telecaller=user)
+            ).count(),
+        ),
+        ("Fee Installments Collected", Installment.objects.filter(collected_by=user).count()),
+        ("Student Activity Audit Logs", StudentActivity.objects.filter(actor=user).count()),
+        (
+            "Course Extension Requests",
+            CourseExtensionRequest.objects.filter(Q(requested_by=user) | Q(reviewed_by=user)).count(),
+        ),
+        (
+            "Batch Transfer Requests",
+            BatchTransferRequest.objects.filter(
+                Q(requested_by=user) | Q(reviewed_by=user) | Q(from_trainer=user) | Q(to_trainer=user)
+            ).count(),
+        ),
         ("Exam Sessions Conducted", ExamSession.objects.filter(assigned_trainer=user).count()),
         (
             "Exam Fee / Registration / Grading Records",
@@ -48,6 +114,10 @@ def _get_linked_record_blockers(user: User) -> list[tuple[str, int]]:
         ),
         ("Student Attendance Records Marked", Attendance.objects.filter(marked_by=user).count()),
         ("Staff Duty Punch Logs", StaffTimeLog.objects.filter(staff=user).count()),
+        (
+            "WhatsApp Logs",
+            WhatsAppLog.objects.filter(Q(sent_by=user) | Q(target_user=user)).count(),
+        ),
     ]
     return [(label, cnt) for label, cnt in checks if cnt > 0]
 
@@ -58,14 +128,16 @@ class EmployeeListView(RoleRequiredMixin, View):
     allowed_roles = [RoleChoices.MANAGER]
 
     def get(self, request):
-        # Ensure any existing User accounts (e.g. created via admin/createsuperuser) have a profile row
+        # Ensure any existing User accounts (e.g., created via admin/createsuperuser) have a profile row
         missing_users = User.objects.filter(employee_profile__isnull=True)
         for u in missing_users:
             Employee.objects.get_or_create(user=u)
 
-        role_filter = request.GET.get("role") or ""
-        center_id = request.GET.get("center") or ""
-        status_filter = request.GET.get("status") or "active"  # active | inactive | all
+        role_filter = (request.GET.get("role") or "").strip()
+        center_id = (request.GET.get("center") or "").strip()
+        status_filter = (request.GET.get("status") or "active").strip()
+        if status_filter not in ("active", "inactive", "all"):
+            status_filter = "active"
         q = (request.GET.get("q") or "").strip()
 
         base_qs = Employee.objects.select_related("user", "primary_center").prefetch_related(
@@ -88,8 +160,13 @@ class EmployeeListView(RoleRequiredMixin, View):
 
         if role_filter:
             qs = qs.filter(user__groups__name=role_filter)
-        if center_id:
-            qs = qs.filter(Q(primary_center_id=center_id) | Q(assigned_centers__id=center_id))
+
+        if center_id.isdigit():
+            cid = int(center_id)
+            qs = qs.filter(Q(primary_center_id=cid) | Q(assigned_centers__id=cid))
+        else:
+            center_id = ""
+
         if q:
             qs = qs.filter(
                 Q(employee_code__icontains=q)
@@ -134,16 +211,22 @@ class EmployeeCreateView(RoleRequiredMixin, View):
     def post(self, request):
         form = EmployeeCreateForm(request.POST)
         shift_formset = StaffShiftFormSet(request.POST, prefix="shifts")
-        if form.is_valid() and shift_formset.is_valid():
+
+        form_valid = form.is_valid()
+        shifts_valid = shift_formset.is_valid()
+        if form_valid and shifts_valid:
             with transaction.atomic():
                 emp = form.save()
                 shift_formset.instance = emp.user
                 shift_formset.save()
+                _sync_shift_centers(emp)
             messages.success(
                 request,
                 f"Created employee {emp.full_name} ({emp.employee_code}) with shifts & centers.",
             )
             return redirect("employees:employee_detail", pk=emp.pk)
+
+        messages.error(request, "Could not create employee. Please check the highlighted fields below.")
         return render(
             request,
             self.template_name,
@@ -165,7 +248,9 @@ class EmployeeDetailView(RoleRequiredMixin, View):
 
     def get(self, request, pk):
         emp = get_object_or_404(
-            Employee.objects.select_related("user", "primary_center").prefetch_related("user__groups","assigned_centers"),
+            Employee.objects.select_related("user", "primary_center").prefetch_related(
+                "user__groups", "assigned_centers"
+            ),
             pk=pk,
         )
         u = emp.user
@@ -173,7 +258,9 @@ class EmployeeDetailView(RoleRequiredMixin, View):
         month_start = today.replace(day=1)
 
         # 1. Duty Shifts & Monthly Attendance Logs (All Staff)
-        shifts = list(StaffShift.objects.filter(staff=u, is_active=True).select_related("center").order_by("start_time"))
+        shifts = list(
+            StaffShift.objects.filter(staff=u, is_active=True).select_related("center").order_by("start_time")
+        )
         month_logs = list(
             StaffTimeLog.objects.filter(staff=u, date__gte=month_start, date__lte=today)
             .select_related("center")
@@ -185,15 +272,19 @@ class EmployeeDetailView(RoleRequiredMixin, View):
         total_late_mins = sum(log.late_minutes for log in month_logs)
         late_hrs, late_rem = divmod(total_late_mins, 60)
         late_days = len({log.date for log in month_logs if log.late_minutes > 0})
+
+        present_dates = {
+            log.date for log in month_logs
+            if log.status in (StaffTimeLog.Status.PRESENT, StaffTimeLog.Status.HALF_DAY)
+        }
+        leave_absent_dates = {
+            log.date for log in month_logs
+            if log.status in (StaffTimeLog.Status.LEAVE, StaffTimeLog.Status.ABSENT)
+        } - present_dates
+
         duty_summary = {
-            "days_present": len({
-                log.date for log in month_logs
-                if log.status in (StaffTimeLog.Status.PRESENT, StaffTimeLog.Status.HALF_DAY)
-            }),
-            "days_leave_absent": len({
-                log.date for log in month_logs
-                if log.status in (StaffTimeLog.Status.LEAVE, StaffTimeLog.Status.ABSENT)
-            }),
+            "days_present": len(present_dates),
+            "days_leave_absent": len(leave_absent_dates),
             "total_hours_display": f"{hrs}h {rem}m" if hrs else f"{rem}m",
             "total_late_minutes": total_late_mins,
             "total_late_display": f"{late_hrs}h {late_rem}m" if late_hrs else f"{late_rem}m",
@@ -233,16 +324,21 @@ class EmployeeDetailView(RoleRequiredMixin, View):
                 "pwd_form": EmployeePasswordResetForm(),
                 "can_hard_delete": (len(blockers) == 0 and u.pk != request.user.pk),
                 "is_self": (u.pk == request.user.pk),
-                "shift_form": StaffShiftForm()
+                "shift_form": StaffShiftForm(),
             },
         )
 
     def _build_trainer_panel(self, u):
         sc_qs = StudentCourse.objects.filter(trainer=u).select_related("student", "course", "batch", "center")
-        taken = StudentExam.objects.filter(
-            exam_fee_status=StudentExam.FeeStatus.COLLECTED_BY_TRAINER,
-            fee_collected_by=u,
-        ).exclude(status=StudentExam.Status.CANCELLED).aggregate(total=Sum("exam_fee"))["total"] or Decimal("0.00")
+        taken = (
+            StudentExam.objects.filter(
+                exam_fee_status=StudentExam.FeeStatus.COLLECTED_BY_TRAINER,
+                fee_collected_by=u,
+            )
+            .exclude(status=StudentExam.Status.CANCELLED)
+            .aggregate(total=Sum("exam_fee"))["total"]
+            or Decimal("0.00")
+        )
         given = TrainerFeeHandover.objects.filter(trainer=u).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
 
         has_trainer_role = getattr(u, "is_trainer", False)
@@ -298,9 +394,11 @@ class EmployeeDetailView(RoleRequiredMixin, View):
             inst_qs = inst_qs.filter(**{f"{meta['date_lookup']}__gte": month_start, f"{meta['date_lookup']}__lte": today})
         collected_month = inst_qs.aggregate(total=Sum(meta["amount_field"]))["total"] or Decimal("0.00")
 
-        overdue_agg = InstallmentSchedule.objects.exclude(status__in=["PAID", "CANCELLED"]).filter(
-            student__counsellor=u, student__status="ACTIVE", due_date__lt=today
-        ).aggregate(total=Sum("amount"), count=Count("id"))
+        overdue_agg = (
+            InstallmentSchedule.objects.exclude(status__in=["PAID", "CANCELLED"])
+            .filter(student__counsellor=u, student__status="ACTIVE", due_date__lt=today)
+            .aggregate(total=Sum("amount"), count=Count("id"))
+        )
 
         recovery_pct = round(float(total_paid / total_billed) * 100, 1) if total_billed > 0 else 0.0
 
@@ -337,10 +435,21 @@ class EmployeeUpdateView(RoleRequiredMixin, View):
         emp = get_object_or_404(Employee.objects.select_related("user"), pk=pk)
         form = EmployeeUpdateForm(request.POST, instance=emp)
         shift_formset = StaffShiftFormSet(request.POST, instance=emp.user, prefix="shifts")
-        if form.is_valid() and shift_formset.is_valid():
+
+        form_valid = form.is_valid()
+        shifts_valid = shift_formset.is_valid()
+
+        if form_valid and emp.user_id == request.user.pk:
+            selected_roles = form.cleaned_data.get("roles") or []
+            if RoleChoices.MANAGER not in selected_roles:
+                form.add_error("roles", "You cannot remove the Manager role from your own account.")
+                form_valid = False
+
+        if form_valid and shifts_valid:
             with transaction.atomic():
                 emp = form.save()
                 shift_formset.save()
+                _sync_shift_centers(emp)
             messages.success(request, f"Updated profile, centers, and shifts for {emp.full_name}.")
             return redirect("employees:employee_detail", pk=emp.pk)
 
@@ -365,23 +474,27 @@ class EmployeeToggleActiveView(RoleRequiredMixin, View):
             return redirect("employees:employee_detail", pk=emp.pk)
 
         if u.is_active:
-            u.is_active = False
-            u.save(update_fields=["is_active"])
             raw_date = (request.POST.get("relieving_date") or "").strip()
             try:
-                emp.relieving_date = datetime.strptime(raw_date, "%Y-%m-%d").date() if raw_date else timezone.localdate()
+                relieving_date = datetime.strptime(raw_date, "%Y-%m-%d").date() if raw_date else timezone.localdate()
             except ValueError:
-                emp.relieving_date = timezone.localdate()
-            emp.save(update_fields=["relieving_date"])
+                relieving_date = timezone.localdate()
+
+            with transaction.atomic():
+                u.is_active = False
+                u.save(update_fields=["is_active"])
+                emp.relieving_date = relieving_date
+                emp.save(update_fields=["relieving_date"])
             messages.warning(
                 request,
                 f"Deactivated {emp.full_name}. Login disabled and historical records preserved.",
             )
         else:
-            u.is_active = True
-            u.save(update_fields=["is_active"])
-            emp.relieving_date = None
-            emp.save(update_fields=["relieving_date"])
+            with transaction.atomic():
+                u.is_active = True
+                u.save(update_fields=["is_active"])
+                emp.relieving_date = None
+                emp.save(update_fields=["relieving_date"])
             messages.success(request, f"Reactivated {emp.full_name}. Login access restored.")
 
         return redirect("employees:employee_detail", pk=emp.pk)
@@ -397,10 +510,13 @@ class EmployeePasswordResetView(RoleRequiredMixin, View):
         if form.is_valid():
             emp.user.set_password(form.cleaned_data["new_password"])
             emp.user.save(update_fields=["password"])
+            if emp.user_id == request.user.pk:
+                update_session_auth_hash(request, emp.user)
             messages.success(request, f"Password updated for {emp.full_name} ({emp.user.username}).")
         else:
-            for err in form.errors.values():
-                messages.error(request, err.as_text())
+            for err_list in form.errors.values():
+                for err in err_list:
+                    messages.error(request, err)
         return redirect("employees:employee_detail", pk=emp.pk)
 
 
@@ -408,7 +524,7 @@ class EmployeeDeleteView(RoleRequiredMixin, View):
     """
     Safe Hard Delete:
     - Blocks self-deletion.
-    - Checks all linked operational records (students, courses, exams, handovers, attendance, duty logs).
+    - Checks all linked operational & audit records (students, enquiries, approvals, exams, attendance, logs).
     - If any exist, blocks hard delete and offers 1-click Deactivate instead.
     """
     template_name = "employees/employee_confirm_delete.html"
@@ -458,6 +574,7 @@ class EmployeeDeleteView(RoleRequiredMixin, View):
             )
             return redirect("employees:employee_detail", pk=emp.pk)
 
+
 class EmployeeShiftCreateView(RoleRequiredMixin, View):
     """Quickly add a new shift slot directly from the Employee Profile page."""
     allowed_roles = [RoleChoices.MANAGER]
@@ -466,18 +583,18 @@ class EmployeeShiftCreateView(RoleRequiredMixin, View):
         emp = get_object_or_404(Employee.objects.select_related("user"), pk=pk)
         form = StaffShiftForm(request.POST)
         if form.is_valid():
-            shift = form.save(commit=False)
-            shift.staff = emp.user
-            shift.save()
-            # Auto-link shift's center to employee's assigned_centers
-            if shift.center and not emp.assigned_centers.filter(pk=shift.center_id).exists():
-                emp.assigned_centers.add(shift.center)
+            with transaction.atomic():
+                shift = form.save(commit=False)
+                shift.staff = emp.user
+                shift.save()
+                if shift.center and not emp.assigned_centers.filter(pk=shift.center_id).exists():
+                    emp.assigned_centers.add(shift.center)
             messages.success(
                 request,
                 f"Added shift '{shift.shift_label}' ({shift.start_time.strftime('%I:%M %p')}–{shift.end_time.strftime('%I:%M %p')}).",
             )
         else:
-            messages.error(request, f"Could not add shift: {form.errors.as_text()}")
+            messages.error(request, f"Could not add shift: {_format_form_errors(form)}")
         return redirect("employees:employee_detail", pk=emp.pk)
 
 

@@ -20,7 +20,14 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Load environment variables from .env file
 load_dotenv(BASE_DIR / ".env")
+def _env_bool(name: str, default: bool = False) -> bool:
+    val = os.getenv(name)
+    if val is None:
+        return default
+    return val.strip().lower() in ("1", "true", "yes", "on")
 
+
+DEBUG = _env_bool("DEBUG", False)
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
@@ -44,6 +51,11 @@ if RENDER_EXTERNAL_HOSTNAME:
 
 # Tell Django Render terminates HTTPS at its proxy
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+if not DEBUG:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_SSL_REDIRECT = True
 
 
 # Application definition
@@ -110,9 +122,9 @@ DATABASES = {
     "default": dj_database_url.config(
         default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
         conn_max_age=600,
+        conn_health_checks=True,
     )
 }
-
 
 # Password validation
 # https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
@@ -148,7 +160,7 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
-STATIC_URL = 'static/'
+STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STORAGES = {
@@ -190,6 +202,6 @@ WHATSAPP_AUTO_SEND_STAFF_LATE = os.getenv("WHATSAPP_AUTO_SEND_STAFF_LATE", "Fals
 WHATSAPP_AUTO_SEND_UNMARKED_ATTENDANCE = os.getenv("WHATSAPP_AUTO_SEND_UNMARKED_ATTENDANCE", "False") == "True"
 WHATSAPP_AUTO_SEND_MONTHLY_ATTENDANCE = os.getenv("WHATSAPP_AUTO_SEND_MONTHLY_ATTENDANCE", "False") == "True"
 
-WHATSAPP_META_PHONE_NUMBER_ID = os.getenv("WHATSAPP_META_PHONE_NUMBER_ID", "")
-WHATSAPP_META_ACCESS_TOKEN = os.getenv("WHATSAPP_META_ACCESS_TOKEN", "")
-WHATSAPP_META_API_VERSION = os.getenv("WHATSAPP_META_API_VERSION", "v21.0")
+WHATSAPP_META_PHONE_NUMBER_ID = _env_bool("WHATSAPP_META_PHONE_NUMBER_ID", "")
+WHATSAPP_META_ACCESS_TOKEN = _env_bool("WHATSAPP_META_ACCESS_TOKEN", "")
+WHATSAPP_META_API_VERSION = _env_bool("WHATSAPP_META_API_VERSION", "v21.0")

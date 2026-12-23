@@ -1,8 +1,9 @@
 from django import forms
 from django.contrib.auth.models import Group
 from django.db import transaction
-from django.forms import inlineformset_factory
 from django.db.models import Q
+from django.forms import inlineformset_factory
+
 from accounts.models import RoleChoices, User
 from attendance.models import StaffShift
 from centers.models import Center
@@ -90,36 +91,36 @@ class BaseEmployeeForm(forms.ModelForm):
             "notes": forms.Textarea(attrs={"class": "form-control", "rows": 2, "placeholder": "Internal HR remarks..."}),
         }
 
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            self.fields["roles"].choices = get_role_choices()
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["roles"].choices = get_role_choices()
 
-            # Keep active centers + any already-assigned inactive center on existing employees
-            center_q = Q(is_active=True)
-            if self.instance and self.instance.pk:
-                if self.instance.primary_center_id:
-                    center_q |= Q(pk=self.instance.primary_center_id)
-                assigned_ids = list(self.instance.assigned_centers.values_list("pk", flat=True))
-                if assigned_ids:
-                    center_q |= Q(pk__in=assigned_ids)
+        # Keep active centers + any already-assigned inactive center on existing employees
+        center_q = Q(is_active=True)
+        if self.instance and self.instance.pk:
+            if self.instance.primary_center_id:
+                center_q |= Q(pk=self.instance.primary_center_id)
+            assigned_ids = list(self.instance.assigned_centers.values_list("pk", flat=True))
+            if assigned_ids:
+                center_q |= Q(pk__in=assigned_ids)
 
-            centers_qs = Center.objects.filter(center_q).distinct().order_by("name")
-            self.fields["primary_center"].queryset = centers_qs
-            self.fields["assigned_centers"].queryset = centers_qs
-            self.fields["assigned_centers"].required = False
+        centers_qs = Center.objects.filter(center_q).distinct().order_by("name")
+        self.fields["primary_center"].queryset = centers_qs
+        self.fields["assigned_centers"].queryset = centers_qs
+        self.fields["assigned_centers"].required = False
 
-            # Keep active courses + any already-assigned inactive course on existing trainers
-            course_q = Q(is_active=True)
-            if self.instance and self.instance.pk:
-                taught_ids = list(self.instance.teaching_courses.values_list("pk", flat=True))
-                if taught_ids:
-                    course_q |= Q(pk__in=taught_ids)
-            self.fields["teaching_courses"].queryset = (
-                Course.objects.filter(course_q)
-                .select_related("category")
-                .distinct()
-                .order_by("category__name", "name")
-            )
+        # Keep active courses + any already-assigned inactive course on existing trainers
+        course_q = Q(is_active=True)
+        if self.instance and self.instance.pk:
+            taught_ids = list(self.instance.teaching_courses.values_list("pk", flat=True))
+            if taught_ids:
+                course_q |= Q(pk__in=taught_ids)
+        self.fields["teaching_courses"].queryset = (
+            Course.objects.filter(course_q)
+            .select_related("category")
+            .distinct()
+            .order_by("category__name", "name")
+        )
 
 
 class EmployeeCreateForm(BaseEmployeeForm):
