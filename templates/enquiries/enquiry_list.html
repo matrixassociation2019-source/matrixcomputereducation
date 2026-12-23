@@ -2,18 +2,42 @@
 {% load static %}
 {% block title %}Enquiries & Calling Queue{% endblock %}
 
+{% block extra_css %}
+<style>
+  .btn-whatsapp { background:#25D366; color:#fff !important; border:1px solid #16a34a; font-weight:600; }
+  .btn-whatsapp:hover { background:#16a34a; color:#fff !important; }
+  .btn-whatsapp:disabled, .btn-wa-tc:disabled { opacity:0.65; cursor:wait; }
+  .btn-wa-tc { background:#fff; color:#1d4ed8 !important; border:1px solid #2563eb; font-weight:600; }
+  .btn-wa-tc:hover { background:#eff6ff; color:#1e40af !important; }
+  .wa-cell-stack { display:flex; flex-direction:column; gap:5px; }
+  .wa-btn-row { display:flex; align-items:center; gap:5px; flex-wrap:wrap; }
+  .wa-sent-meta { font-size:0.71rem; color:#065f46; font-weight:600; }
+  .tc-modal-backdrop {
+    display:none; position:fixed; inset:0; background:rgba(17,24,39,0.55);
+    z-index:1050; align-items:center; justify-content:center; padding:16px;
+  }
+  .tc-modal-backdrop.is-open { display:flex; }
+  .tc-modal-box {
+    background:#fff; border-radius:10px; max-width:440px; width:100%;
+    padding:20px; box-shadow:0 20px 40px rgba(0,0,0,0.2); border-top:4px solid #2563eb;
+  }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="page-header">
   <div>
-    <h1 class="page-title">Enquiries & Telecalling Queue</h1>
+    <h1 class="page-title">Enquiries &amp; Telecalling Queue</h1>
     <p class="page-subtitle">Track assigned leads, due follow-ups, and calling outcomes.</p>
   </div>
   <div class="action-bar">
     {% if request.user.is_manager or request.user.is_counsellor %}
       <a href="{% url 'enquiries:bulk_upload' %}" class="btn btn-dark">+ Bulk CSV Upload</a>
       <a href="{% url 'enquiries:enquiry_create' %}" class="btn btn-primary">+ New Enquiry</a>
-      <a href="{% url 'enquiries:telecaller_report' %}" class="btn btn-outline">Call Report</a>
       <a href="{% url 'enquiries:institution_list' %}" class="btn btn-outline">Institution</a>
+    {% endif %}
+    {% if request.user.is_manager or request.user.is_counsellor or request.user.is_telecaller %}
+      <a href="{% url 'enquiries:telecaller_report' %}" class="btn btn-outline">Call Report</a>
     {% endif %}
   </div>
 </div>
@@ -33,7 +57,7 @@
 
 <!-- Search & Filter Bar -->
 <div class="filter-bar">
-  <input type="text" id="enquiry-search" class="form-control" placeholder="Search name, mobile, counsellor, or telecaller...">
+  <input type="text" id="enquiry-search" class="form-control" placeholder="Search name, mobile, receipt no, counsellor, or telecaller...">
   <select id="enquiry-status-filter" class="form-control">
     <option value="all">All Statuses</option>
     <option value="NEW">New</option>
@@ -65,17 +89,19 @@
           <th style="width:36px;"><input type="checkbox" id="select-all-enquiries"></th>
         {% endif %}
         <th>Student / Mobile</th>
-        <th>Status & Prob.</th>
+        <th>Status &amp; Prob.</th>
         <th>Assigned Staff</th>
         <th>Next Follow-Up</th>
+        {% if can_send_enquiry_wa %}
+          <th>WhatsApp</th>
+        {% endif %}
         <th>Actions</th>
       </tr>
     </thead>
     <tbody>
       {% for eq in enquiries %}
-
         <tr class="enquiry-row"
-            data-search="{{ eq.name }} {{ eq.mobile_no }} {{ eq.assigned_counsellor.username|default:'' }} {{ eq.assigned_telecaller.username|default:'' }}"
+            data-search="{{ eq.name }} {{ eq.mobile_no }} {{ eq.receipt_no|default:'' }} {{ eq.assigned_counsellor.username|default:'' }} {{ eq.assigned_telecaller.username|default:'' }}"
             data-status="{{ eq.status }}"
             data-due="{% if eq in due_followups %}true{% else %}false{% endif %}"
             {% if eq in due_followups %}style="background-color:#fff5f5;"{% endif %}>
@@ -83,7 +109,11 @@
             <td><input type="checkbox" name="enquiry_ids" value="{{ eq.pk }}" class="enquiry-checkbox"></td>
           {% endif %}
           <td>
-            <strong>{{ eq.name }}</strong><br>
+            <strong>{{ eq.name }}</strong>
+            {% if eq.receipt_no %}
+              <span class="badge badge-global" style="font-size:0.68rem;">{{ eq.receipt_no }}</span>
+            {% endif %}
+            <br>
             <a href="tel:{{ eq.mobile_no }}" style="color:#d32017; font-size:0.84rem; text-decoration:none; font-weight:600;">
               {{ eq.mobile_no }}
             </a>
@@ -96,7 +126,7 @@
           </td>
           <td style="font-size:0.82rem; color:#4b5563;">
             <div><strong>C:</strong> {{ eq.assigned_counsellor.username|default:"—" }}</div>
-            <div><strong>T:</strong> {{ eq.assigned_telecaller.username|default:"—" }}</div>
+            <div><strong>T:</strong> {{ eq.assigned_telecaller.username|default:"Unassigned" }}</div>
           </td>
           <td style="font-size:0.84rem;">
             {% if eq.next_followup_at %}
@@ -108,16 +138,77 @@
               <span style="color:#6b7280;">Not scheduled</span>
             {% endif %}
           </td>
+
+          {% if can_send_enquiry_wa %}
+            <td>
+              {% if eq.can_send_wa %}
+                <div class="wa-cell-stack">
+                  <!-- 1-Click Enquiry Info to Lead -->
+                  <div class="wa-btn-row">
+                    {% if eq.has_enquiry_phone %}
+                      <button type="button"
+                              class="btn btn-whatsapp btn-sm js-enq-wa-btn"
+                              data-url="{% url 'enquiries:enquiry_whatsapp_notify' eq.pk %}"
+                              data-action="enquiry_info">
+                        {% if eq.enquiry_wa_log %}Resend Info{% else %}WA Enquiry{% endif %}
+                      </button>
+                      {% if eq.enquiry_wa_log %}
+                        <span class="wa-sent-meta">{{ eq.enquiry_wa_log.sent_at|date:"d M, h:i A" }}</span>
+                      {% endif %}
+                    {% else %}
+                      <span class="badge badge-center">No Lead Phone</span>
+                    {% endif %}
+                  </div>
+
+                  <!-- 1-Click TeleCaller Update (or Picker Modal if unassigned) -->
+                  <div class="wa-btn-row">
+                    {% if eq.assigned_telecaller %}
+                      {% if eq.has_assigned_tc_phone %}
+                        <button type="button"
+                                class="btn btn-wa-tc btn-sm js-enq-wa-btn"
+                                data-url="{% url 'enquiries:enquiry_whatsapp_notify' eq.pk %}"
+                                data-action="telecaller_update"
+                                title="Send follow-up update request to {{ eq.assigned_telecaller.get_full_name|default:eq.assigned_telecaller.username }}">
+                          {% if eq.telecaller_wa_log %}Nudge TC Again{% else %}Ask TeleCaller{% endif %}
+                        </button>
+                      {% else %}
+                        <span class="badge badge-center" title="Add mobile_no in TeleCaller's Employee profile">No TC Phone</span>
+                      {% endif %}
+                    {% else %}
+                      <button type="button"
+                              class="btn btn-wa-tc btn-sm js-open-tc-picker"
+                              data-url="{% url 'enquiries:enquiry_whatsapp_notify' eq.pk %}"
+                              data-enquiry-name="{{ eq.name }}">
+                        Pick TeleCaller
+                      </button>
+                    {% endif %}
+                    {% if eq.telecaller_wa_log %}
+                      <span class="wa-sent-meta">{{ eq.telecaller_wa_log.sent_at|date:"d M, h:i A" }}</span>
+                    {% endif %}
+                  </div>
+                </div>
+              {% else %}
+                <span style="color:#9ca3af;">&mdash;</span>
+              {% endif %}
+            </td>
+          {% endif %}
+
           <td>
-            <a href="{% url 'enquiries:enquiry_detail' eq.pk %}" class="btn btn-dark btn-sm">Log Call / View</a>
-            <a href="{% url 'enquiries:enquiry_update' eq.pk %}" class="btn btn-outline btn-sm">Edit</a>
-            {% if request.user.is_manager %}
-              <a href="{% url 'enquiries:enquiry_delete' eq.pk %}" class="btn btn-danger btn-sm">Delete</a>
-            {% endif %}
+            <div style="display:flex; gap:5px; flex-wrap:wrap;">
+              <a href="{% url 'enquiries:enquiry_detail' eq.pk %}" class="btn btn-dark btn-sm">Log Call / View</a>
+              <a href="{% url 'enquiries:enquiry_update' eq.pk %}" class="btn btn-outline btn-sm">Edit</a>
+              {% if request.user.is_manager %}
+                <a href="{% url 'enquiries:enquiry_delete' eq.pk %}" class="btn btn-danger btn-sm">Delete</a>
+              {% endif %}
+            </div>
           </td>
         </tr>
       {% empty %}
-        <tr><td colspan="6">No enquiries assigned yet.</td></tr>
+        <tr>
+          <td colspan="{% if request.user.is_manager %}7{% elif can_send_enquiry_wa %}6{% else %}5{% endif %}">
+            No enquiries assigned yet.
+          </td>
+        </tr>
       {% endfor %}
     </tbody>
   </table>
@@ -126,8 +217,140 @@
 {% if request.user.is_manager %}
 </form>
 {% endif %}
+
+{% if can_send_enquiry_wa %}
+  <input type="hidden" id="enquiry-wa-csrf" value="{{ csrf_token }}">
+
+  <!-- Active TeleCaller Picker Modal (for unassigned enquiries) -->
+  <div id="tc-picker-modal" class="tc-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="tc-modal-title">
+    <div class="tc-modal-box">
+      <h3 id="tc-modal-title" style="margin:0 0 6px;">Ask TeleCaller for Update</h3>
+      <p style="font-size:0.84rem; color:#4b5563; margin:0 0 14px;">
+        Lead: <strong id="tc-modal-lead-name"></strong> (No TeleCaller assigned yet — pick any active TeleCaller below.)
+      </p>
+
+      <div class="form-group">
+        <label class="form-label" for="tc-modal-select">Select Active TeleCaller *</label>
+        <select id="tc-modal-select" class="form-control">
+          <option value="">-- Choose TeleCaller --</option>
+          {% for tc in active_telecallers %}
+            <option value="{{ tc.pk }}" {% if not tc.has_wa_phone %}disabled{% endif %}>
+              {{ tc.display_name }}{% if not tc.has_wa_phone %} (No Phone Saved){% endif %}
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="tc-modal-note">Optional Note</label>
+        <input type="text" id="tc-modal-note" class="form-control" placeholder="e.g., Please confirm visit timing today">
+      </div>
+
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+        <button type="button" id="tc-modal-cancel" class="btn btn-outline btn-sm">Cancel</button>
+        <button type="button" id="tc-modal-send" class="btn btn-whatsapp btn-sm">Send WhatsApp</button>
+      </div>
+    </div>
+  </div>
+{% endif %}
 {% endblock %}
 
 {% block extra_js %}
   <script src="{% static 'enquiries/js/enquiries.js' %}"></script>
+  {% if can_send_enquiry_wa %}
+  <script>
+    (function () {
+      const csrfInput = document.getElementById("enquiry-wa-csrf");
+      const csrfToken = csrfInput ? csrfInput.value : "";
+
+      async function dispatchEnquiryWhatsApp(url, payload, triggerBtn) {
+        const originalText = triggerBtn.textContent.trim();
+        triggerBtn.disabled = true;
+        triggerBtn.textContent = "Sending...";
+
+        const formData = new FormData();
+        Object.entries(payload).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== "") formData.append(k, v);
+        });
+
+        try {
+          const resp = await fetch(url, {
+            method: "POST",
+            headers: {
+              "X-CSRFToken": csrfToken,
+              "X-Requested-With": "XMLHttpRequest",
+            },
+            body: formData,
+          });
+          const result = await resp.json();
+          if (result.ok) {
+            if (result.provider === "wa_me" && result.wa_url) {
+              window.open(result.wa_url, "_blank", "noopener,noreferrer");
+            }
+            triggerBtn.textContent = "Sent!";
+            window.location.reload();
+          } else {
+            alert(result.error || "Could not send WhatsApp message.");
+            triggerBtn.disabled = false;
+            triggerBtn.textContent = originalText;
+          }
+        } catch (err) {
+          alert("Network error while sending WhatsApp message.");
+          triggerBtn.disabled = false;
+          triggerBtn.textContent = originalText;
+        }
+      }
+
+      // Direct 1-click buttons (Enquiry Info & Assigned TeleCaller Update)
+      document.querySelectorAll(".js-enq-wa-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          dispatchEnquiryWhatsApp(btn.dataset.url, { action: btn.dataset.action }, btn);
+        });
+      });
+
+      // Active TeleCaller Picker Modal for unassigned enquiries
+      const modal = document.getElementById("tc-picker-modal");
+      const leadNameEl = document.getElementById("tc-modal-lead-name");
+      const selectEl = document.getElementById("tc-modal-select");
+      const noteEl = document.getElementById("tc-modal-note");
+      const cancelBtn = document.getElementById("tc-modal-cancel");
+      const sendBtn = document.getElementById("tc-modal-send");
+      let activeUrl = "";
+
+      if (modal) {
+        document.querySelectorAll(".js-open-tc-picker").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            activeUrl = btn.dataset.url;
+            leadNameEl.textContent = btn.dataset.enquiryName || "Enquiry";
+            selectEl.value = "";
+            noteEl.value = "";
+            modal.classList.add("is-open");
+          });
+        });
+
+        const closeModal = () => modal.classList.remove("is-open");
+        cancelBtn.addEventListener("click", closeModal);
+        modal.addEventListener("click", (e) => {
+          if (e.target === modal) closeModal();
+        });
+
+        sendBtn.addEventListener("click", () => {
+          if (!selectEl.value) {
+            alert("Please select an active TeleCaller.");
+            return;
+          }
+          dispatchEnquiryWhatsApp(
+            activeUrl,
+            {
+              action: "telecaller_update",
+              telecaller_id: selectEl.value,
+              custom_note: noteEl.value.trim(),
+            },
+            sendBtn
+          );
+        });
+      }
+    })();
+  </script>
+  {% endif %}
 {% endblock %}

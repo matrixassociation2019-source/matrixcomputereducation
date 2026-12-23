@@ -1010,3 +1010,172 @@ def send_batch_transfer_approved_whatsapp(
         target_user=target_user,
         reference_key=f"batch_transfer:{transfer_req.pk}:{recipient_type}",
     )
+
+def get_enquiry_whatsapp_log_map(enquiry_ids) -> dict:
+    """
+    Returns {(enquiry_id, target_key): latest WhatsAppLog} in a single query.
+    target_key is 'ENQUIRY' or 'TELECALLER'.
+    """
+    ids = [int(i) for i in enquiry_ids if i]
+    if not ids:
+        return {}
+
+    ref_keys = []
+    for eid in ids:
+        ref_keys.append(f"enquiry:{eid}:ENQUIRY")
+        ref_keys.append(f"enquiry:{eid}:TELECALLER")
+
+    logs = (
+        WhatsAppLog.objects.filter(
+            event_code__in=("ENQUIRY_INFO", "ENQUIRY_TELECALLER_UPDATE"),
+            reference_key__in=ref_keys,
+            status__in=[WhatsAppLog.Status.OPENED_WAME, WhatsAppLog.Status.SENT],
+        )
+        .select_related("sent_by", "target_user")
+        .order_by("-sent_at")
+    )
+
+    log_map = {}
+    for log in logs:
+        parts = (log.reference_key or "").split(":")
+        if len(parts) == 3 and parts[1].isdigit():
+            key = (int(parts[1]), parts[2])
+            if key not in log_map:
+                log_map[key] = log
+    return log_map
+
+
+def send_enquiry_info_whatsapp(enquiry, *, sent_by=None) -> dict:
+    """
+    Sends ENQUIRY_INFO message directly to the enquiry lead (`enquiry.mobile_no`).
+    Works in both free `wa_me` mode and 1-click `meta_cloud_api` mode.
+    """
+    if not enquiry:
+        return {"ok": False, "error": "Invalid enquiry."}
+
+    lead_phone = normalize_phone(enquiry.mobile_no)
+    if not lead_phone:
+        return {"ok": False, "error": f"{enquiry.name} has no valid mobile number."}
+
+    ensure_default_templates()
+    tpl = WhatsAppTemplate.objects.filter(event_code="ENQUIRY_INFO", is_active=True).first()
+    if not tpl:
+        return {"ok": False, "error": "ENQUIRY_INFO template is missing or inactive."}
+
+    institute_name = getattr(settings, "WHATSAPP_INSTITUTE_NAME", "Matrix Computer Education")
+    courses_list = [c.name for c in enquiry.interested_courses.all()]
+    courses_str = ", ".join(courses_list) or "Computer & IT Courses"
+    center_name = enquiry.preferred_center.name if enquiry.preferred_center else institute_name
+    batch_display, _ = _format_batch_with_timing(enquiry.preferred_batch)
+    preferred_batch = batch_display if enquiry.preferred_batch else "Flexible / To be discussed"
+
+    counsellor = enquiry.assigned_counsellor or sent_by
+    counsellor_name = get_user_display_name(counsellor) or "our counseling desk"
+    raw_c_phone = get_user_phone(counsellor) if counsellor else ""
+    counsellor_phone = f" ({raw_c_phone})" if raw_c_phone else ""
+
+    context = {
+        "institute_name": institute_name,
+        "date": timezone.localdate().strftime("%d %b %Y"),
+        "enquiry_name": enquiry.name,
+        "recipient_name": enquiry.name,
+        "courses": courses_str,
+        "center_name": center_name,
+        "preferred_batch": preferred_batch,
+        "counsellor_name": counsellor_name,
+        "counsellor_phone": counsellor_phone,
+    }
+    body = render_template_body(tpl.body, context)
+
+    return dispatch_whatsapp(
+        event_code=tpl.event_code,
+        recipient_phone=lead_phone,
+        recipient_name=enquiry.name,
+        recipient_type=RecipientType.ENQUIRY,
+        message_text=body,
+        sent_by=sent_by,
+        template=tpl,
+        reference_key=f"enquiry:{enquiry.pk}:ENQUIRY",
+    )
+
+
+def send_enquiry_telecaller_update_whatsapp(
+    enquiry,
+    *,
+    telecaller=None,
+    sent_by=None,
+    custom_note: str = "",
+) -> dict:
+    """
+    Sends ENQUIRY_TELECALLER_UPDATE message to the assigned TeleCaller
+    (or an explicitly chosen active TeleCaller when none is assigned).
+    """
+    if not enquiry:
+        return {"ok": False, "error": "Invalid enquiry."}
+
+    target_tc = telecaller or enquiry.assigned_telecaller
+    if not target_tc:
+        return {"ok": False, "error": "No TeleCaller assigned. Please select an active TeleCaller."}
+
+    tc_phone = normalize_phone(get_user_phone(target_tc))
+    tc_name = get_user_display_name(target_tc)
+    if not tc_phone:
+        return {
+            "ok": False,
+            "error": f"{tc_name} has no mobile number saved in their Employee profile.",
+        }
+
+    ensure_default_templates()
+    tpl = WhatsAppTemplate.objects.filter(
+        event_code="ENQUIRY_TELECALLER_UPDATE", is_active=True
+    ).first()
+    if not tpl:
+        return {"ok": False, "error": "ENQUIRY_TELECALLER_UPDATE template is missing or inactive."}
+
+    institute_name = getattr(settings, "WHATSAPP_INSTITUTE_NAME", "Matrix Computer Education")
+    courses_str = ", ".join(c.name for c in enquiry.interested_courses.all()) or "Not specified"
+    next_followup = (
+        timezone.localtime(enquiry.next_followup_at).strftime("%d %b %Y, %I:%M %p")
+        if enquiry.next_followup_at
+        else "Not scheduled"
+    )
+
+    last_log = enquiry.followup_logs.order_by("-created_at").first()
+    if last_log:
+        remarks_bit = f" — {last_log.remarks.strip()}" if last_log.remarks else ""
+        last_call_summary = f"{last_log.get_call_outcome_display()} ({timezone.localtime(last_log.created_at).strftime('%d %b')}){remarks_bit}"
+    else:
+        last_call_summary = "No calls logged yet"
+
+    clean_note = (custom_note or "").strip()
+    note_line = f"Note: {clean_note}\n" if clean_note else ""
+    requester_name = get_user_display_name(sent_by) if sent_by else f"{institute_name} Desk"
+
+    context = {
+        "institute_name": institute_name,
+        "date": timezone.localdate().strftime("%d %b %Y"),
+        "telecaller_name": tc_name,
+        "employee_name": tc_name,
+        "recipient_name": tc_name,
+        "enquiry_name": enquiry.name,
+        "enquiry_mobile": enquiry.mobile_no,
+        "courses": courses_str,
+        "enquiry_status": enquiry.get_status_display(),
+        "next_followup": next_followup,
+        "last_call_summary": last_call_summary,
+        "requested_by_name": requester_name,
+        "custom_note": note_line,
+    }
+    body = render_template_body(tpl.body, context)
+
+    return dispatch_whatsapp(
+        event_code=tpl.event_code,
+        recipient_phone=tc_phone,
+        recipient_name=tc_name,
+        recipient_type=RecipientType.TELECALLER,
+        message_text=body,
+        sent_by=sent_by,
+        template=tpl,
+        target_user=target_tc,
+        reference_key=f"enquiry:{enquiry.pk}:TELECALLER",
+    )

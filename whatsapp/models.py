@@ -7,6 +7,8 @@ from students.models import Student
 class RecipientType(models.TextChoices):
     STUDENT = "STUDENT", "Student"
     GUARDIAN = "GUARDIAN", "Guardian / Parent"
+    ENQUIRY = "ENQUIRY", "Enquiry / Lead"
+    TELECALLER = "TELECALLER", "TeleCaller"
     TRAINER = "TRAINER", "Trainer"
     COUNSELLOR = "COUNSELLOR", "Counsellor"
     BATCH_MANAGER = "BATCH_MANAGER", "Batch Manager"

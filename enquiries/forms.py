@@ -1,6 +1,10 @@
 from django import forms
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import Q
+
 from accounts.models import RoleChoices, User
-from .models import Enquiry, FollowUpLog, Institution, OnlinePlatform
+from .models import Enquiry, FollowUpLog, Institution, OnlinePlatform, normalize_mobile
+
 
 class InstitutionForm(forms.ModelForm):
     class Meta:
@@ -22,7 +26,7 @@ class InstitutionForm(forms.ModelForm):
             "address": forms.Textarea(attrs={"class": "form-control", "rows": 2}),
             "contact_person": forms.TextInput(attrs={"class": "form-control"}),
             "contact_no": forms.TextInput(attrs={"class": "form-control"}),
-            "last_seminar_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+            "last_seminar_date": forms.DateInput(format="%Y-%m-%d", attrs={"class": "form-control", "type": "date"}),
         }
 
 
@@ -58,7 +62,7 @@ class EnquiryForm(forms.ModelForm):
             "city",
             "state",
             "pincode",
-            "receipt_no"
+            "receipt_no",
         ]
         widgets = {
             "name": forms.TextInput(attrs={"class": "form-control"}),
@@ -78,9 +82,12 @@ class EnquiryForm(forms.ModelForm):
             "admission_probability": forms.Select(attrs={"class": "form-control"}),
             "assigned_counsellor": forms.Select(attrs={"class": "form-control"}),
             "assigned_telecaller": forms.Select(attrs={"class": "form-control"}),
-            "next_followup_at": forms.DateTimeInput(attrs={"class": "form-control", "type": "datetime-local"}),
+            "next_followup_at": forms.DateTimeInput(
+                format="%Y-%m-%dT%H:%M",
+                attrs={"class": "form-control", "type": "datetime-local"},
+            ),
             "notes": forms.Textarea(attrs={"class": "form-control", "rows": 2}),
-            "qualification":forms.Select(attrs={"class": "form-control"}),
+            "qualification": forms.Select(attrs={"class": "form-control"}),
             "room_or_chawl": forms.TextInput(
                 attrs={"class": "form-control", "placeholder": "e.g., Room 4 / Flat 302 / Chawl No. 2"}),
             "building_name": forms.TextInput(
@@ -102,17 +109,33 @@ class EnquiryForm(forms.ModelForm):
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["assigned_counsellor"].queryset = User.objects.filter(
-            groups__name=RoleChoices.COUNSELLOR, is_active=True
-        ).distinct()
-        self.fields["assigned_telecaller"].queryset = User.objects.filter(
-            groups__name=RoleChoices.TELECALLER, is_active=True
-        ).distinct()
-        self.fields["referred_by_trainer"].queryset = User.objects.filter(
-            groups__name=RoleChoices.TRAINER, is_active=True
-        ).distinct()
-        self.fields["online_platform"].queryset = OnlinePlatform.objects.filter(is_active=True)
-        self.fields["institution"].queryset = Institution.objects.filter(is_active=True)
+        self.fields["next_followup_at"].input_formats = ["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"]
+
+        def _user_qs(role_name, current_id):
+            q = Q(groups__name=role_name, is_active=True)
+            if current_id:
+                q |= Q(pk=current_id)
+            return User.objects.filter(q).distinct().order_by("first_name", "username")
+
+        self.fields["assigned_counsellor"].queryset = _user_qs(
+            RoleChoices.COUNSELLOR, getattr(self.instance, "assigned_counsellor_id", None)
+        )
+        self.fields["assigned_telecaller"].queryset = _user_qs(
+            RoleChoices.TELECALLER, getattr(self.instance, "assigned_telecaller_id", None)
+        )
+        self.fields["referred_by_trainer"].queryset = _user_qs(
+            RoleChoices.TRAINER, getattr(self.instance, "referred_by_trainer_id", None)
+        )
+
+        op_q = Q(is_active=True)
+        if getattr(self.instance, "online_platform_id", None):
+            op_q |= Q(pk=self.instance.online_platform_id)
+        self.fields["online_platform"].queryset = OnlinePlatform.objects.filter(op_q).distinct()
+
+        inst_q = Q(is_active=True)
+        if getattr(self.instance, "institution_id", None):
+            inst_q |= Q(pk=self.instance.institution_id)
+        self.fields["institution"].queryset = Institution.objects.filter(inst_q).distinct()
 
         if user and not user.is_manager:
             if self.instance.pk:
@@ -124,6 +147,19 @@ class EnquiryForm(forms.ModelForm):
         if user and not (user.is_manager or user.is_counsellor):
             self.fields["receipt_no"].disabled = True
 
+    def clean_mobile_no(self):
+        raw = (self.cleaned_data.get("mobile_no") or "").strip()
+        try:
+            clean = normalize_mobile(raw)
+        except DjangoValidationError as exc:
+            raise forms.ValidationError(exc.messages[0])
+        qs = Enquiry.objects.filter(mobile_no=clean)
+        if self.instance and self.instance.pk:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise forms.ValidationError("An enquiry with this mobile number already exists.")
+        return clean
+
     def clean_receipt_no(self):
         return (self.cleaned_data.get("receipt_no") or "").strip().upper()
 
@@ -131,7 +167,6 @@ class EnquiryForm(forms.ModelForm):
         cleaned_data = super().clean()
         source = cleaned_data.get("source")
 
-        # Require matching sub-field and clear unrelated fields
         if source == Enquiry.Source.INTERNET:
             if not cleaned_data.get("online_platform"):
                 self.add_error("online_platform", "Select the online platform (e.g., Instagram, Facebook, Google).")
@@ -208,14 +243,26 @@ class BulkLeadUploadForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.fields["assigned_telecaller"].queryset = User.objects.filter(
             groups__name=RoleChoices.TELECALLER, is_active=True
-        ).distinct()
+        ).distinct().order_by("first_name", "username")
         self.fields["assigned_counsellor"].queryset = User.objects.filter(
             groups__name=RoleChoices.COUNSELLOR, is_active=True
-        ).distinct()
+        ).distinct().order_by("first_name", "username")
 
         if user and not user.is_manager and user.is_counsellor:
             self.fields["assigned_counsellor"].initial = user
             self.fields["assigned_counsellor"].disabled = True
+
+    def clean(self):
+        cleaned = super().clean()
+        source = cleaned.get("source")
+        if source == Enquiry.Source.SEMINAR:
+            cleaned["online_platform"] = None
+        elif source == Enquiry.Source.INTERNET:
+            cleaned["institution"] = None
+        else:
+            cleaned["institution"] = None
+            cleaned["online_platform"] = None
+        return cleaned
 
 
 class FollowUpLogForm(forms.ModelForm):
@@ -224,9 +271,17 @@ class FollowUpLogForm(forms.ModelForm):
         fields = ["call_outcome", "next_followup_at", "remarks"]
         widgets = {
             "call_outcome": forms.Select(attrs={"class": "form-control"}),
-            "next_followup_at": forms.DateTimeInput(attrs={"class": "form-control", "type": "datetime-local"}),
+            "next_followup_at": forms.DateTimeInput(
+                format="%Y-%m-%dT%H:%M",
+                attrs={"class": "form-control", "type": "datetime-local"},
+            ),
             "remarks": forms.Textarea(attrs={"class": "form-control", "rows": 2, "placeholder": "Call summary..."}),
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["next_followup_at"].input_formats = ["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"]
+
 
 class ManagerReassignForm(forms.Form):
     assigned_counsellor = forms.ModelChoiceField(

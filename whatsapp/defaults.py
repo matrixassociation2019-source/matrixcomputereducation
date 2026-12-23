@@ -293,6 +293,65 @@ DEFAULT_TEMPLATES = [
             "— {institute_name}"
         ),
     },
+{
+        "event_code": "ENQUIRY_INFO",
+        "title": "Enquiry Information & Course Details",
+        "category": WhatsAppTemplate.Category.UTILITY,
+        "default_recipient_type": RecipientType.ENQUIRY,
+        "allowed_sender_roles": [RoleChoices.MANAGER, RoleChoices.COUNSELLOR],
+        "allowed_recipient_types": [RecipientType.ENQUIRY],
+        "available_variables": [
+            "enquiry_name",
+            "courses",
+            "center_name",
+            "preferred_batch",
+            "counsellor_name",
+            "counsellor_phone",
+            "institute_name",
+        ],
+        "body": (
+            "Hello {enquiry_name},\n\n"
+            "Thank you for enquiring at {institute_name}!\n\n"
+            "Interested Course(s): {courses}\n"
+            "Preferred Center: {center_name}\n"
+            "Preferred Batch: {preferred_batch}\n\n"
+            "For fees, batch timings, or a free counseling visit, reply here or contact "
+            "{counsellor_name}{counsellor_phone}.\n"
+            "— {institute_name}"
+        ),
+    },
+    {
+        "event_code": "ENQUIRY_TELECALLER_UPDATE",
+        "title": "Enquiry Follow-Up Update Request (TeleCaller)",
+        "category": WhatsAppTemplate.Category.UTILITY,
+        "default_recipient_type": RecipientType.TELECALLER,
+        "allowed_sender_roles": [RoleChoices.MANAGER, RoleChoices.COUNSELLOR],
+        "allowed_recipient_types": [RecipientType.TELECALLER, RecipientType.MANAGER],
+        "available_variables": [
+            "telecaller_name",
+            "enquiry_name",
+            "enquiry_mobile",
+            "courses",
+            "enquiry_status",
+            "next_followup",
+            "last_call_summary",
+            "requested_by_name",
+            "custom_note",
+            "institute_name",
+        ],
+        "body": (
+            "Hi {telecaller_name},\n\n"
+            "Please share a follow-up update on this enquiry ({institute_name}):\n\n"
+            "Lead: {enquiry_name} ({enquiry_mobile})\n"
+            "Courses: {courses}\n"
+            "Current Status: {enquiry_status}\n"
+            "Next Follow-Up: {next_followup}\n"
+            "Last Call: {last_call_summary}\n"
+            "{custom_note}"
+            "Kindly call and update the status in the MIS.\n"
+            "— {requested_by_name}"
+        ),
+    },
     {
         "event_code": "GENERAL_NOTICE",
         "title": "General Staff / Student Notice",
@@ -400,6 +459,21 @@ PLACEHOLDER_GROUPS = [
         [
             ("recipient_name", "Recipient Name"),
             ("institute_name", "Institute Name"),
+        ],
+    ),
+    (
+        "Enquiries & TeleCalling",
+        [
+            ("enquiry_name", "Enquiry / Lead Name"),
+            ("enquiry_mobile", "Enquiry Mobile"),
+            ("enquiry_status", "Enquiry Status"),
+            ("preferred_batch", "Preferred Batch"),
+            ("next_followup", "Next Follow-Up"),
+            ("last_call_summary", "Last Call Summary"),
+            ("telecaller_name", "TeleCaller Name"),
+            ("counsellor_phone", "Counsellor Phone"),
+            ("requested_by_name", "Requested By"),
+            ("custom_note", "Optional Note"),
         ],
     ),
 ]

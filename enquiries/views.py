@@ -1,19 +1,44 @@
 import csv
 import io
 from datetime import datetime
+
 from django.contrib import messages
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db.models import Count, Q
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse_lazy
 from django.utils import timezone
-from django.db.models import Count, Q
 from django.views import View
 from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
+
 from accounts.mixins import ManagerOnlyDeleteMixin, OwnRecordsQuerysetMixin, RoleRequiredMixin
 from accounts.models import RoleChoices, User
-from .forms import BulkLeadUploadForm, EnquiryForm, FollowUpLogForm, ManagerReassignForm, InstitutionForm
-from .models import Enquiry, FollowUpLog, LeadImportBatch, normalize_mobile, Institution
+from whatsapp.services import (
+    get_enquiry_whatsapp_log_map,
+    get_provider,
+    get_user_display_name,
+    get_user_phone,
+    normalize_phone,
+    send_enquiry_info_whatsapp,
+    send_enquiry_telecaller_update_whatsapp,
+)
+from .forms import BulkLeadUploadForm, EnquiryForm, FollowUpLogForm, InstitutionForm, ManagerReassignForm
+from .models import Enquiry, FollowUpLog, Institution, LeadImportBatch, normalize_mobile
 
+
+def _get_active_telecallers_with_phone():
+    """Returns active TeleCallers annotated with phone availability for dropdowns."""
+    tcs = list(
+        User.objects.filter(groups__name=RoleChoices.TELECALLER, is_active=True)
+        .select_related("employee_profile")
+        .distinct()
+        .order_by("first_name", "username")
+    )
+    for tc in tcs:
+        tc.display_name = get_user_display_name(tc)
+        tc.has_wa_phone = bool(normalize_phone(get_user_phone(tc)))
+    return tcs
 
 
 class EnquiryListView(OwnRecordsQuerysetMixin, ListView):
@@ -26,19 +51,52 @@ class EnquiryListView(OwnRecordsQuerysetMixin, ListView):
     }
 
     def get_queryset(self):
-        return super().get_queryset().select_related(
-            "assigned_counsellor", "assigned_telecaller", "preferred_center", "preferred_batch", "online_platform", "institution", "referred_by_trainer",
-        ).prefetch_related("interested_courses")
+        return (
+            super()
+            .get_queryset()
+            .select_related(
+                "assigned_counsellor",
+                "assigned_telecaller",
+                "assigned_telecaller__employee_profile",
+                "preferred_center",
+                "preferred_batch",
+                "online_platform",
+                "institution",
+                "referred_by_trainer",
+            )
+            .prefetch_related("interested_courses")
+        )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         now = timezone.now()
         qs = self.get_queryset()
+        enquiries = list(context["enquiries"])
+
+        user = self.request.user
+        can_send_wa = bool(user.is_manager or user.is_counsellor)
+        wa_log_map = get_enquiry_whatsapp_log_map([e.pk for e in enquiries]) if can_send_wa else {}
+
+        for e in enquiries:
+            e.can_send_wa = bool(
+                user.is_manager or (user.is_counsellor and e.assigned_counsellor_id == user.pk)
+            )
+            e.has_enquiry_phone = bool(normalize_phone(e.mobile_no))
+            e.has_assigned_tc_phone = bool(
+                e.assigned_telecaller and normalize_phone(get_user_phone(e.assigned_telecaller))
+            )
+            e.enquiry_wa_log = wa_log_map.get((e.pk, "ENQUIRY"))
+            e.telecaller_wa_log = wa_log_map.get((e.pk, "TELECALLER"))
+
+        context["enquiries"] = enquiries
+        context["can_send_enquiry_wa"] = can_send_wa
+        context["wa_provider"] = get_provider()
+        context["active_telecallers"] = _get_active_telecallers_with_phone() if can_send_wa else []
         context["due_followups"] = qs.filter(next_followup_at__lte=now).exclude(
             status__in=[Enquiry.Status.CONVERTED, Enquiry.Status.NOT_INTERESTED]
         )
         context["fresh_leads"] = qs.filter(status=Enquiry.Status.NEW)
-        context["reassign_form"] = ManagerReassignForm() if self.request.user.is_manager else None
+        context["reassign_form"] = ManagerReassignForm() if user.is_manager else None
         return context
 
 
@@ -51,11 +109,124 @@ class EnquiryDetailView(OwnRecordsQuerysetMixin, DetailView):
         RoleChoices.TELECALLER: "assigned_telecaller",
     }
 
+    def get_queryset(self):
+        return (
+            super()
+            .get_queryset()
+            .select_related(
+                "assigned_counsellor",
+                "assigned_counsellor__employee_profile",
+                "assigned_telecaller",
+                "assigned_telecaller__employee_profile",
+                "preferred_center",
+                "preferred_batch",
+                "online_platform",
+                "institution",
+                "referred_by_trainer",
+            )
+            .prefetch_related("interested_courses")
+        )
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        user = self.request.user
+        e = self.object
+        can_send_wa = bool(
+            user.is_manager or (user.is_counsellor and e.assigned_counsellor_id == user.pk)
+        )
+        wa_log_map = get_enquiry_whatsapp_log_map([e.pk]) if can_send_wa else {}
+
         context["followup_form"] = FollowUpLogForm()
-        context["logs"] = self.object.followup_logs.select_related("actor")
+        context["logs"] = e.followup_logs.select_related("actor")
+        context["can_send_enquiry_wa"] = can_send_wa
+        context["wa_provider"] = get_provider()
+        context["has_enquiry_phone"] = bool(normalize_phone(e.mobile_no))
+        context["has_assigned_tc_phone"] = bool(
+            e.assigned_telecaller and normalize_phone(get_user_phone(e.assigned_telecaller))
+        )
+        context["enquiry_wa_log"] = wa_log_map.get((e.pk, "ENQUIRY"))
+        context["telecaller_wa_log"] = wa_log_map.get((e.pk, "TELECALLER"))
+        context["active_telecallers"] = _get_active_telecallers_with_phone() if can_send_wa else []
         return context
+
+
+class EnquiryWhatsAppNotifyView(RoleRequiredMixin, View):
+    """
+    1-click WhatsApp dispatch for Enquiries:
+    - Manager: allowed on ALL enquiries.
+    - Counsellor: allowed ONLY on enquiries assigned to them (`assigned_counsellor == request.user`).
+    - action='enquiry_info': sends ENQUIRY_INFO to the lead (`enquiry.mobile_no`).
+    - action='telecaller_update': sends ENQUIRY_TELECALLER_UPDATE to assigned TeleCaller
+      (or selected active TeleCaller via `telecaller_id` if none is assigned).
+    Works in free `wa_me` mode now and sends directly in 1 click when `meta_cloud_api` is enabled.
+    """
+    allowed_roles = [RoleChoices.MANAGER, RoleChoices.COUNSELLOR]
+
+    def post(self, request, pk):
+        enquiry = get_object_or_404(
+            Enquiry.objects.select_related(
+                "assigned_counsellor",
+                "assigned_counsellor__employee_profile",
+                "assigned_telecaller",
+                "assigned_telecaller__employee_profile",
+                "preferred_center",
+                "preferred_batch",
+            ).prefetch_related("interested_courses"),
+            pk=pk,
+        )
+
+        # Strict ownership guard for Counsellors
+        if not request.user.is_manager and enquiry.assigned_counsellor_id != request.user.pk:
+            raise PermissionDenied("You can only send WhatsApp messages for your own assigned enquiries.")
+
+        action = (request.POST.get("action") or "enquiry_info").strip()
+        is_ajax = request.headers.get("X-Requested-With") == "XMLHttpRequest"
+
+        if action == "telecaller_update":
+            raw_tc_id = (request.POST.get("telecaller_id") or "").strip()
+            custom_note = (request.POST.get("custom_note") or "").strip()
+            selected_tc = None
+
+            if raw_tc_id.isdigit():
+                selected_tc = (
+                    User.objects.filter(
+                        pk=int(raw_tc_id),
+                        groups__name=RoleChoices.TELECALLER,
+                        is_active=True,
+                    )
+                    .select_related("employee_profile")
+                    .first()
+                )
+                if not selected_tc:
+                    err = {"ok": False, "error": "Selected TeleCaller is not active or valid."}
+                    if is_ajax:
+                        return JsonResponse(err, status=400)
+                    messages.error(request, err["error"])
+                    return redirect("enquiries:enquiry_detail", pk=enquiry.pk)
+
+            result = send_enquiry_telecaller_update_whatsapp(
+                enquiry,
+                telecaller=selected_tc,
+                sent_by=request.user,
+                custom_note=custom_note,
+            )
+        else:
+            result = send_enquiry_info_whatsapp(enquiry, sent_by=request.user)
+
+        if is_ajax:
+            return JsonResponse(result, status=200 if result.get("ok") else 400)
+
+        if result.get("ok"):
+            if result.get("provider") == "wa_me" and result.get("wa_url"):
+                return redirect(result["wa_url"])
+            messages.success(request, f"WhatsApp message sent for {enquiry.name}.")
+        else:
+            messages.error(request, result.get("error") or "Could not send WhatsApp message.")
+
+        next_url = (request.POST.get("next") or "").strip()
+        if next_url.startswith("/") and not next_url.startswith("//"):
+            return redirect(next_url)
+        return redirect("enquiries:enquiry_detail", pk=enquiry.pk)
 
 
 class EnquiryCreateView(RoleRequiredMixin, CreateView):
@@ -99,18 +270,23 @@ class EnquiryDeleteView(ManagerOnlyDeleteMixin, DeleteView):
     success_url = reverse_lazy("enquiries:enquiry_list")
 
 
-class LogFollowUpView(OwnRecordsQuerysetMixin, View):
-    """1-click call logging for TeleCallers, Counsellors, and Managers."""
-    owner_lookup_map = {
-        RoleChoices.COUNSELLOR: "assigned_counsellor",
-        RoleChoices.TELECALLER: "assigned_telecaller",
-    }
+class LogFollowUpView(RoleRequiredMixin, View):
+    """1-click call logging scoped strictly to Manager, assigned Counsellor, or assigned TeleCaller."""
+    allowed_roles = [RoleChoices.MANAGER, RoleChoices.COUNSELLOR, RoleChoices.TELECALLER]
 
-    def get_queryset(self):
-        return Enquiry.objects.all()
+    def _get_scoped_queryset(self, user):
+        qs = Enquiry.objects.all()
+        if user.is_manager:
+            return qs
+        role_q = Q()
+        if user.is_counsellor:
+            role_q |= Q(assigned_counsellor=user)
+        if user.is_telecaller:
+            role_q |= Q(assigned_telecaller=user)
+        return qs.filter(role_q).distinct() if role_q else qs.none()
 
     def post(self, request, pk):
-        enquiry = get_object_or_404(self.get_queryset(), pk=pk)
+        enquiry = get_object_or_404(self._get_scoped_queryset(request.user), pk=pk)
         form = FollowUpLogForm(request.POST)
         if form.is_valid():
             log = form.save(commit=False)
@@ -139,15 +315,19 @@ class BulkLeadUploadView(RoleRequiredMixin, View):
             csv_file = form.cleaned_data["csv_file"]
             telecaller = form.cleaned_data["assigned_telecaller"]
             source = form.cleaned_data["source"]
-            institution = form.cleaned_data.get("institution")
-            online_platform = form.cleaned_data.get("online_platform")
+            institution = form.cleaned_data.get("institution") if source == Enquiry.Source.SEMINAR else None
+            online_platform = form.cleaned_data.get("online_platform") if source == Enquiry.Source.INTERNET else None
             counsellor = (
                 request.user
                 if (request.user.is_counsellor and not request.user.is_manager)
                 else form.cleaned_data.get("assigned_counsellor")
             )
 
-            decoded = csv_file.read().decode("utf-8-sig")
+            raw_bytes = csv_file.read()
+            try:
+                decoded = raw_bytes.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                decoded = raw_bytes.decode("latin-1")
             reader = csv.DictReader(io.StringIO(decoded))
 
             existing_mobiles = set(Enquiry.objects.values_list("mobile_no", flat=True))
@@ -176,7 +356,9 @@ class BulkLeadUploadView(RoleRequiredMixin, View):
                         mobile_no=clean_mobile,
                         alt_mobile_no=(row.get("alt_mobile_no") or "").strip(),
                         notes=(row.get("notes") or "").strip(),
-                        source=Enquiry.Source.BULK_IMPORT,
+                        source=source,
+                        institution=institution,
+                        online_platform=online_platform,
                         assigned_counsellor=counsellor,
                         assigned_telecaller=telecaller,
                         created_by=request.user,
@@ -222,6 +404,7 @@ class ManagerBulkReassignView(RoleRequiredMixin, View):
             messages.error(request, "Select at least one enquiry and a staff member.")
         return redirect("enquiries:enquiry_list")
 
+
 class InstitutionListView(RoleRequiredMixin, ListView):
     model = Institution
     template_name = "enquiries/institution_list.html"
@@ -255,7 +438,6 @@ class TelecallerReportView(RoleRequiredMixin, View):
     def get(self, request):
         today = timezone.localdate()
 
-        # Optional filters from query params (?date=2026-12-12&month=2026-12)
         date_str = request.GET.get("date")
         month_str = request.GET.get("month")
 
@@ -269,12 +451,18 @@ class TelecallerReportView(RoleRequiredMixin, View):
         except ValueError:
             selected_month = today.replace(day=1)
 
-        # Scope users: Managers see all TeleCallers; TeleCallers see only themselves
+        # Scope users: Managers -> all TeleCallers; Counsellors -> TeleCallers on their leads; TeleCallers -> self
         telecallers = User.objects.filter(groups__name=RoleChoices.TELECALLER, is_active=True).distinct()
         if not request.user.is_manager:
-            telecallers = telecallers.filter(pk=request.user.pk)
+            if request.user.is_counsellor:
+                my_tc_ids = Enquiry.objects.filter(
+                    assigned_counsellor=request.user,
+                    assigned_telecaller__isnull=False,
+                ).values_list("assigned_telecaller_id", flat=True)
+                telecallers = telecallers.filter(Q(pk__in=my_tc_ids) | Q(pk=request.user.pk)).distinct()
+            else:
+                telecallers = telecallers.filter(pk=request.user.pk)
 
-        # Daily Stats
         daily_stats = telecallers.annotate(
             total_calls=Count(
                 "followuplog",
@@ -297,7 +485,6 @@ class TelecallerReportView(RoleRequiredMixin, View):
             ),
         )
 
-        # Monthly Stats
         monthly_stats = telecallers.annotate(
             total_calls=Count(
                 "followuplog",

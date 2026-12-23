@@ -12,6 +12,7 @@ urlpatterns = [
     path("<int:pk>/edit/", views.EnquiryUpdateView.as_view(), name="enquiry_update"),
     path("<int:pk>/delete/", views.EnquiryDeleteView.as_view(), name="enquiry_delete"),
     path("<int:pk>/log-call/", views.LogFollowUpView.as_view(), name="log_followup"),
+    path("<int:pk>/whatsapp-notify/", views.EnquiryWhatsAppNotifyView.as_view(), name="enquiry_whatsapp_notify"),
     path("institutions/", views.InstitutionListView.as_view(), name="institution_list"),
     path("institutions/add/", views.InstitutionCreateView.as_view(), name="institution_create"),
     path("institutions/<int:pk>/edit/", views.InstitutionUpdateView.as_view(), name="institution_update"),

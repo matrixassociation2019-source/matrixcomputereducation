@@ -1,10 +1,23 @@
 document.addEventListener("DOMContentLoaded", () => {
-  // 1. Live Filter & Queue Tabs on Enquiry List
+  // 1. Live Filter, Queue Tabs & Manager Select-All Sync on Enquiry List
   const searchInput = document.getElementById("enquiry-search");
   const statusFilter = document.getElementById("enquiry-status-filter");
   const queueTabs = document.querySelectorAll(".queue-tab");
   const rows = document.querySelectorAll(".enquiry-row");
+  const selectAll = document.getElementById("select-all-enquiries");
   let activeQueue = "all";
+
+  const syncSelectAllState = () => {
+    if (!selectAll) return;
+    const visibleCheckboxes = Array.from(document.querySelectorAll(".enquiry-checkbox")).filter((cb) => {
+      const row = cb.closest("tr");
+      return row && row.style.display !== "none";
+    });
+    const checkedCount = visibleCheckboxes.filter((cb) => cb.checked).length;
+
+    selectAll.checked = visibleCheckboxes.length > 0 && checkedCount === visibleCheckboxes.length;
+    selectAll.indeterminate = checkedCount > 0 && checkedCount < visibleCheckboxes.length;
+  };
 
   if (rows.length > 0) {
     const applyFilters = () => {
@@ -12,24 +25,36 @@ document.addEventListener("DOMContentLoaded", () => {
       const status = statusFilter?.value || "all";
 
       rows.forEach((row) => {
-        const matchText = row.dataset.search.toLowerCase().includes(q);
+        const searchHaystack = (row.dataset.search || "").toLowerCase();
+        const matchText = searchHaystack.includes(q);
         const matchStatus = status === "all" || row.dataset.status === status;
         const matchQueue =
           activeQueue === "all" ||
           (activeQueue === "due" && row.dataset.due === "true") ||
           (activeQueue === "fresh" && row.dataset.status === "NEW");
 
-        row.style.display = matchText && matchStatus && matchQueue ? "" : "none";
+        const isVisible = matchText && matchStatus && matchQueue;
+        row.style.display = isVisible ? "" : "none";
+
+        // Prevent hidden rows from being silently included in Manager Bulk Reassign
+        if (!isVisible) {
+          const cb = row.querySelector(".enquiry-checkbox");
+          if (cb) cb.checked = false;
+        }
       });
+
+      syncSelectAllState();
     };
 
     queueTabs.forEach((tab) => {
       tab.addEventListener("click", () => {
-        queueTabs.forEach((t) => t.classList.remove("btn-primary"));
-        queueTabs.forEach((t) => t.classList.add("btn-outline"));
+        queueTabs.forEach((t) => {
+          t.classList.remove("btn-primary");
+          t.classList.add("btn-outline");
+        });
         tab.classList.remove("btn-outline");
         tab.classList.add("btn-primary");
-        activeQueue = tab.dataset.queue;
+        activeQueue = tab.dataset.queue || "all";
         applyFilters();
       });
     });
@@ -38,8 +63,7 @@ document.addEventListener("DOMContentLoaded", () => {
     statusFilter?.addEventListener("change", applyFilters);
   }
 
-  // 2. Select All Checkboxes for Manager Bulk Reassignment
-  const selectAll = document.getElementById("select-all-enquiries");
+  // 2. Select All & Individual Checkbox Sync for Manager Bulk Reassignment
   if (selectAll) {
     selectAll.addEventListener("change", () => {
       document.querySelectorAll(".enquiry-checkbox").forEach((cb) => {
@@ -48,6 +72,13 @@ document.addEventListener("DOMContentLoaded", () => {
           cb.checked = selectAll.checked;
         }
       });
+      syncSelectAllState();
+    });
+
+    document.addEventListener("change", (e) => {
+      if (e.target.classList.contains("enquiry-checkbox")) {
+        syncSelectAllState();
+      }
     });
   }
 
@@ -64,13 +95,14 @@ document.addEventListener("DOMContentLoaded", () => {
       const a = document.createElement("a");
       a.href = url;
       a.download = "matrix_leads_sample.csv";
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
   }
-});
 
-// 4. Dynamic Source Sub-Fields (Single Enquiry & Bulk Upload Forms)
+  // 4. Dynamic Source Sub-Fields (Single Enquiry & Bulk Upload Forms)
   const sourceSelect = document.getElementById("id_source");
   if (sourceSelect) {
     const toggleSourceFields = () => {
@@ -82,3 +114,4 @@ document.addEventListener("DOMContentLoaded", () => {
     sourceSelect.addEventListener("change", toggleSourceFields);
     toggleSourceFields();
   }
+});

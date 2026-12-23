@@ -1,36 +1,151 @@
 {% extends "base.html" %}
 {% block title %}{{ enquiry.name }} | Enquiry{% endblock %}
 
+{% block extra_css %}
+<style>
+  .btn-whatsapp { background:#25D366; color:#fff !important; border:1px solid #16a34a; font-weight:600; }
+  .btn-whatsapp:hover { background:#16a34a; color:#fff !important; }
+  .btn-whatsapp:disabled, .btn-wa-tc:disabled { opacity:0.65; cursor:wait; }
+  .btn-wa-tc { background:#2563eb; color:#fff !important; border:1px solid #1d4ed8; font-weight:600; }
+  .btn-wa-tc:hover { background:#1d4ed8; color:#fff !important; }
+  .wa-panel-grid {
+    display:grid; grid-template-columns:repeat(auto-fit, minmax(290px, 1fr));
+    gap:14px; margin-bottom:20px;
+  }
+  .wa-panel-box {
+    background:#fff; border:1px solid #e5e7eb; border-radius:10px; padding:14px 16px;
+  }
+  .wa-sent-meta { font-size:0.76rem; color:#065f46; font-weight:600; }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="page-header">
   <div>
-    <h1 class="page-title">{{ enquiry.name }}
+    <h1 class="page-title">
+      {{ enquiry.name }}
       {% if enquiry.receipt_no %}
-  <span class="badge badge-global">Receipt: {{ enquiry.receipt_no }}</span>
-{% endif %}
+        <span class="badge badge-global">Receipt: {{ enquiry.receipt_no }}</span>
+      {% endif %}
     </h1>
     <p class="page-subtitle">
       Mobile: <strong>{{ enquiry.mobile_no }}</strong>
-      {% if enquiry.alt_mobile_no %} • Alt: {{ enquiry.alt_mobile_no }}{% endif %}
-      • Source: {{ enquiry.source_detail_display }}
+      {% if enquiry.alt_mobile_no %} &bull; Alt: {{ enquiry.alt_mobile_no }}{% endif %}
+      &bull; Source: {{ enquiry.source_detail_display }}
     </p>
   </div>
   <div class="action-bar">
-    <a href="{% url 'enquiries:enquiry_list' %}" class="btn btn-outline">← Back to Queue</a>
+    <a href="{% url 'enquiries:enquiry_list' %}" class="btn btn-outline">&larr; Back to Queue</a>
     <a href="{% url 'enquiries:enquiry_update' enquiry.pk %}" class="btn btn-dark">Edit Enquiry</a>
     {% if request.user.is_manager or request.user.is_counsellor %}
-  {% if enquiry.status != 'CONVERTED' %}
-    <a href="{% url 'students:convert_enquiry' enquiry.pk %}" class="btn btn-primary">Convert to Student</a>
-  {% elif enquiry.converted_student %}
-  <a href="{% url 'students:student_detail' enquiry.converted_student.pk %}" class="btn btn-outline btn-sm">
-    View Student
-  </a>
-  {% endif %}
-{% endif %}
+      {% if enquiry.status != 'CONVERTED' %}
+        <a href="{% url 'students:convert_enquiry' enquiry.pk %}" class="btn btn-primary">Convert to Student</a>
+      {% elif enquiry.converted_student %}
+        <a href="{% url 'students:student_detail' enquiry.converted_student.pk %}" class="btn btn-outline btn-sm">
+          View Student
+        </a>
+      {% endif %}
+    {% endif %}
   </div>
 </div>
 
-<div style="border-top:1px solid #e5e7eb; padding-top:10px; margin-top:10px; font-size:0.88rem; line-height:1.55;margin-bottom:20px;">
+<!-- 1-Click WhatsApp Panel (Manager: All | Counsellor: Assigned Enquiries Only) -->
+{% if can_send_enquiry_wa %}
+  <div class="wa-panel-grid">
+    <!-- 1. Send Enquiry Info to Lead -->
+    <div class="wa-panel-box" style="border-top:4px solid #25D366;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:10px;">
+        <div>
+          <h3 style="margin:0 0 3px; font-size:0.96rem;">WhatsApp Enquiry Info</h3>
+          <small style="color:#4b5563;">
+            Sends interested courses, preferred center/batch, and counselor contact to <strong>{{ enquiry.mobile_no }}</strong>.
+          </small>
+        </div>
+        {% if wa_provider == "meta_cloud_api" %}
+          <span class="badge badge-active">1-Click Direct</span>
+        {% else %}
+          <span class="badge badge-center">wa.me</span>
+        {% endif %}
+      </div>
+
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        {% if has_enquiry_phone %}
+          <button type="button"
+                  id="detail-wa-enquiry-btn"
+                  class="btn btn-whatsapp btn-sm"
+                  data-url="{% url 'enquiries:enquiry_whatsapp_notify' enquiry.pk %}">
+            {% if enquiry_wa_log %}Resend Enquiry Info{% else %}Send Enquiry Info{% endif %}
+          </button>
+          {% if enquiry_wa_log %}
+            <span class="wa-sent-meta">
+              Last sent {{ enquiry_wa_log.sent_at|date:"d M Y, h:i A" }}
+              {% if enquiry_wa_log.sent_by %}by {{ enquiry_wa_log.sent_by.username }}{% endif %}
+            </span>
+          {% endif %}
+        {% else %}
+          <span class="badge badge-inactive">No Valid Lead Phone</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- 2. Ask TeleCaller for Update -->
+    <div class="wa-panel-box" style="border-top:4px solid #2563eb;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:10px;">
+        <div>
+          <h3 style="margin:0 0 3px; font-size:0.96rem;">Ask TeleCaller for Update</h3>
+          <small style="color:#4b5563;">
+            {% if enquiry.assigned_telecaller %}
+              Assigned to <strong>{{ enquiry.assigned_telecaller.get_full_name|default:enquiry.assigned_telecaller.username }}</strong>
+              {% if not has_assigned_tc_phone %}<span class="badge badge-inactive">No Phone Saved</span>{% endif %}
+            {% else %}
+              No TeleCaller assigned &mdash; choose any active TeleCaller below.
+            {% endif %}
+          </small>
+        </div>
+      </div>
+
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+        <select id="detail-tc-select" class="form-control" style="flex:1; min-width:170px; font-size:0.84rem; padding:6px 8px;">
+          {% if not enquiry.assigned_telecaller %}
+            <option value="">-- Select Active TeleCaller --</option>
+          {% endif %}
+          {% for tc in active_telecallers %}
+            <option value="{{ tc.pk }}"
+                    {% if enquiry.assigned_telecaller_id == tc.pk %}selected{% endif %}
+                    {% if not tc.has_wa_phone %}disabled{% endif %}>
+              {{ tc.display_name }}{% if enquiry.assigned_telecaller_id == tc.pk %} (Assigned){% endif %}{% if not tc.has_wa_phone %} — No Phone{% endif %}
+            </option>
+          {% empty %}
+            <option value="" disabled>No active TeleCallers found</option>
+          {% endfor %}
+        </select>
+
+        <input type="text"
+               id="detail-tc-note"
+               class="form-control"
+               placeholder="Optional note (e.g., call before 5 PM)..."
+               style="flex:1; min-width:180px; font-size:0.84rem; padding:6px 8px;">
+      </div>
+
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <button type="button"
+                id="detail-wa-tc-btn"
+                class="btn btn-wa-tc btn-sm"
+                data-url="{% url 'enquiries:enquiry_whatsapp_notify' enquiry.pk %}">
+          {% if telecaller_wa_log %}Send Update Request Again{% else %}Ask TeleCaller Update{% endif %}
+        </button>
+        {% if telecaller_wa_log %}
+          <span class="wa-sent-meta">
+            Sent to {{ telecaller_wa_log.recipient_name }} on {{ telecaller_wa_log.sent_at|date:"d M Y, h:i A" }}
+          </span>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <input type="hidden" id="enquiry-wa-csrf" value="{{ csrf_token }}">
+{% endif %}
+
+<div style="border-top:1px solid #e5e7eb; padding-top:10px; margin-top:10px; font-size:0.88rem; line-height:1.55; margin-bottom:20px;">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
     <strong>Address</strong>
     {% if enquiry.compose_address or enquiry.address %}
@@ -77,7 +192,7 @@
 
   <!-- 1-Click Call Logger -->
   <div class="card" style="border-top:4px solid #d32017;">
-    <h3 style="margin-bottom:12px;">Log Call & Schedule Follow-Up</h3>
+    <h3 style="margin-bottom:12px;">Log Call &amp; Schedule Follow-Up</h3>
     <form method="post" action="{% url 'enquiries:log_followup' enquiry.pk %}">
       {% csrf_token %}
       <div class="form-group">
@@ -85,7 +200,7 @@
         {{ followup_form.call_outcome }}
       </div>
       <div class="form-group">
-        <label class="form-label" for="{{ followup_form.next_followup_at.id_for_label }}">Next Follow-Up Date & Time</label>
+        <label class="form-label" for="{{ followup_form.next_followup_at.id_for_label }}">Next Follow-Up Date &amp; Time</label>
         {{ followup_form.next_followup_at }}
         <p class="help-text">A reminder will automatically trigger for the TeleCaller at this time.</p>
       </div>
@@ -103,7 +218,7 @@
   <table>
     <thead>
       <tr>
-        <th>Date & Time</th>
+        <th>Date &amp; Time</th>
         <th>Called By</th>
         <th>Outcome</th>
         <th>Next Follow-Up</th>
@@ -125,4 +240,82 @@
     </tbody>
   </table>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+{% if can_send_enquiry_wa %}
+<script>
+  (function () {
+    const csrfInput = document.getElementById("enquiry-wa-csrf");
+    const csrfToken = csrfInput ? csrfInput.value : "";
+
+    async function sendEnquiryWA(url, payload, btn) {
+      const originalText = btn.textContent.trim();
+      btn.disabled = true;
+      btn.textContent = "Sending...";
+
+      const formData = new FormData();
+      Object.entries(payload).forEach(([k, v]) => {
+        if (v !== undefined && v !== null && v !== "") formData.append(k, v);
+      });
+
+      try {
+        const resp = await fetch(url, {
+          method: "POST",
+          headers: {
+            "X-CSRFToken": csrfToken,
+            "X-Requested-With": "XMLHttpRequest",
+          },
+          body: formData,
+        });
+        const result = await resp.json();
+        if (result.ok) {
+          if (result.provider === "wa_me" && result.wa_url) {
+            window.open(result.wa_url, "_blank", "noopener,noreferrer");
+          }
+          btn.textContent = "Sent!";
+          window.location.reload();
+        } else {
+          alert(result.error || "Could not send WhatsApp message.");
+          btn.disabled = false;
+          btn.textContent = originalText;
+        }
+      } catch (err) {
+        alert("Network error while sending WhatsApp message.");
+        btn.disabled = false;
+        btn.textContent = originalText;
+      }
+    }
+
+    const enquiryBtn = document.getElementById("detail-wa-enquiry-btn");
+    if (enquiryBtn) {
+      enquiryBtn.addEventListener("click", () => {
+        sendEnquiryWA(enquiryBtn.dataset.url, { action: "enquiry_info" }, enquiryBtn);
+      });
+    }
+
+    const tcBtn = document.getElementById("detail-wa-tc-btn");
+    const tcSelect = document.getElementById("detail-tc-select");
+    const tcNote = document.getElementById("detail-tc-note");
+    if (tcBtn) {
+      tcBtn.addEventListener("click", () => {
+        const tcId = tcSelect ? tcSelect.value : "";
+        if (!tcId) {
+          alert("Please select an active TeleCaller with a saved mobile number.");
+          return;
+        }
+        sendEnquiryWA(
+          tcBtn.dataset.url,
+          {
+            action: "telecaller_update",
+            telecaller_id: tcId,
+            custom_note: tcNote ? tcNote.value.trim() : "",
+          },
+          tcBtn
+        );
+      });
+    }
+  })();
+</script>
+{% endif %}
 {% endblock %}
