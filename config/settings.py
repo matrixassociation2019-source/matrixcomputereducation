@@ -205,3 +205,24 @@ WHATSAPP_AUTO_SEND_MONTHLY_ATTENDANCE = os.getenv("WHATSAPP_AUTO_SEND_MONTHLY_AT
 WHATSAPP_META_PHONE_NUMBER_ID = _env_bool("WHATSAPP_META_PHONE_NUMBER_ID", "")
 WHATSAPP_META_ACCESS_TOKEN = _env_bool("WHATSAPP_META_ACCESS_TOKEN", "")
 WHATSAPP_META_API_VERSION = _env_bool("WHATSAPP_META_API_VERSION", "v21.0")
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+        },
+    },
+    "root": {
+        "handlers": ["console"],
+        "level": "WARNING",
+    },
+    "loggers": {
+        "django.request": {
+            "handlers": ["console"],
+            "level": "ERROR",
+            "propagate": False,
+        },
+    },
+}
