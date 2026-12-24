@@ -1,11 +1,13 @@
 import json
 import re
 from calendar import month_name
+from string import Formatter
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
+
 from django.conf import settings
-from django.db.models import Q,Sum
+from django.db.models import Q, Sum
 from django.utils import timezone
 
 from accounts.models import RoleChoices, User
@@ -13,7 +15,7 @@ from attendance.models import StaffTimeLog
 from students.models import InstallmentSchedule, Student
 
 from .defaults import ensure_default_templates
-from .models import RecipientType, WhatsAppLog, WhatsAppTemplate
+from .models import RecipientType, SUCCESS_LOG_STATUSES, WhatsAppLog, WhatsAppTemplate
 
 
 class _SafeFormatDict(dict):
@@ -24,6 +26,13 @@ class _SafeFormatDict(dict):
 
 def get_provider() -> str:
     return getattr(settings, "WHATSAPP_PROVIDER", "wa_me")
+
+
+def is_meta_configured() -> bool:
+    return bool(
+        getattr(settings, "WHATSAPP_META_PHONE_NUMBER_ID", "").strip()
+        and getattr(settings, "WHATSAPP_META_ACCESS_TOKEN", "").strip()
+    )
 
 
 def normalize_phone(raw_phone: str) -> str:
@@ -79,6 +88,55 @@ def _format_minutes(total_mins: int) -> str:
         return "0m"
     hrs, rem = divmod(total_mins, 60)
     return f"{hrs}h {rem}m" if hrs else f"{rem}m"
+
+
+def _extract_body_placeholders(body: str) -> list[str]:
+    """Extracts {placeholder} names in order of appearance from a template body."""
+    names = []
+    try:
+        for _, field_name, _, _ in Formatter().parse(body or ""):
+            if field_name:
+                names.append(field_name)
+    except ValueError:
+        return []
+    return names
+
+
+def _sanitize_meta_param(value) -> str:
+    """
+    Meta rejects template text parameters containing newlines, tabs,
+    more than 4 consecutive spaces, or empty strings (errors #132018 / #100).
+    """
+    text = str(value or "")
+    text = re.sub(r"[\r\n\t]+", " ", text)
+    text = re.sub(r" {2,}", " ", text).strip()
+    if not text:
+        return "—"
+    return text[:1024]
+
+
+def _build_meta_body_params(template: WhatsAppTemplate, template_context: dict | None) -> list[str]:
+    """Maps template_context into ordered Meta {{1}}, {{2}}, ... parameter strings."""
+    if not template or not template_context:
+        return []
+    param_keys = list(template.meta_body_params or [])
+    if not param_keys:
+        param_keys = _extract_body_placeholders(template.body)
+    return [_sanitize_meta_param(template_context.get(key, "")) for key in param_keys]
+
+
+def _parse_meta_http_error(exc: HTTPError) -> str:
+    raw = exc.read().decode("utf-8", errors="ignore")
+    try:
+        err_obj = json.loads(raw).get("error") or {}
+        code = err_obj.get("code", exc.code)
+        msg = err_obj.get("message") or raw[:200]
+        details = (err_obj.get("error_data") or {}).get("details")
+        if details:
+            return f"Meta API [{code}]: {msg} ({details})"
+        return f"Meta API [{code}]: {msg}"
+    except ValueError:
+        return f"Meta API HTTP {exc.code}: {raw[:250]}"
 
 
 def resolve_context_and_recipients(
@@ -277,26 +335,61 @@ def resolve_context_and_recipients(
     }
 
 
-def _send_via_meta_cloud_api(phone: str, message_text: str) -> tuple[bool, str, str]:
+def _send_via_meta_cloud_api(
+    phone: str,
+    message_text: str,
+    *,
+    meta_template_name: str = "",
+    language_code: str = "en",
+    body_params: list[str] | None = None,
+) -> tuple[bool, str, str]:
     """
-    Sends message via official Meta WhatsApp Cloud API using Python stdlib (no extra packages).
+    Sends message via official Meta WhatsApp Cloud API v27.0 using Python stdlib.
+    - When `meta_template_name` is set: sends `type: "template"` (works 24/7 outside 24h window).
+    - Otherwise: sends `type: "text"` (works inside active 24h customer-service window).
     Returns (success, external_message_id, error_message).
     """
     phone_number_id = getattr(settings, "WHATSAPP_META_PHONE_NUMBER_ID", "").strip()
     access_token = getattr(settings, "WHATSAPP_META_ACCESS_TOKEN", "").strip()
-    api_version = getattr(settings, "WHATSAPP_META_API_VERSION", "v21.0").strip()
+    api_version = getattr(settings, "WHATSAPP_META_API_VERSION", "v27.0").strip() or "v27.0"
 
     if not phone_number_id or not access_token:
-        return False, "", "Meta Cloud API credentials are missing in .env."
+        return False, "", "Meta Cloud API credentials (Phone Number ID / Access Token) are missing in environment."
 
     url = f"https://graph.facebook.com/{api_version}/{phone_number_id}/messages"
-    payload = {
-        "messaging_product": "whatsapp",
-        "recipient_type": "individual",
-        "to": phone,
-        "type": "text",
-        "text": {"preview_url": False, "body": message_text},
-    }
+    clean_tpl_name = (meta_template_name or "").strip()
+
+    if clean_tpl_name:
+        template_obj = {
+            "name": clean_tpl_name,
+            "language": {"code": (language_code or "en").strip() or "en"},
+        }
+        if body_params:
+            template_obj["components"] = [
+                {
+                    "type": "body",
+                    "parameters": [
+                        {"type": "text", "text": _sanitize_meta_param(p)}
+                        for p in body_params
+                    ],
+                }
+            ]
+        payload = {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": phone,
+            "type": "template",
+            "template": template_obj,
+        }
+    else:
+        payload = {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": phone,
+            "type": "text",
+            "text": {"preview_url": False, "body": message_text},
+        }
+
     req = Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
@@ -312,10 +405,9 @@ def _send_via_meta_cloud_api(phone: str, message_text: str) -> tuple[bool, str, 
             msg_id = (data.get("messages") or [{}])[0].get("id", "")
             return True, msg_id, ""
     except HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="ignore")
-        return False, "", f"Meta API HTTP {exc.code}: {detail[:300]}"
-    except URLError as exc:
-        return False, "", f"Network error: {exc.reason}"
+        return False, "", _parse_meta_http_error(exc)
+    except (URLError, TimeoutError, OSError) as exc:
+        return False, "", f"Network error: {getattr(exc, 'reason', str(exc))}"
 
 
 def dispatch_whatsapp(
@@ -330,11 +422,13 @@ def dispatch_whatsapp(
     student=None,
     target_user=None,
     reference_key: str = "",
+    template_context: dict | None = None,
 ) -> dict:
     """
     Single dispatch entrypoint used across the entire MIS.
     - wa_me mode: logs dispatch and returns pre-filled https://wa.me/... link.
-    - meta_cloud_api mode: calls Meta Graph API directly and logs delivery status.
+    - meta_cloud_api mode: calls Meta Graph API v27.0 directly (using approved Meta template
+      if `template.meta_template_name` is set, else free-form text) and logs wamid.
     """
     norm_phone = normalize_phone(recipient_phone)
     if not norm_phone:
@@ -344,7 +438,17 @@ def dispatch_whatsapp(
     wa_url = f"https://wa.me/{norm_phone}?text={quote(message_text)}"
 
     if provider == "meta_cloud_api":
-        ok, msg_id, err = _send_via_meta_cloud_api(norm_phone, message_text)
+        meta_tpl_name = (getattr(template, "meta_template_name", "") or "").strip() if template else ""
+        meta_lang = (getattr(template, "meta_language_code", "") or "en").strip() if template else "en"
+        body_params = _build_meta_body_params(template, template_context) if meta_tpl_name else None
+
+        ok, msg_id, err = _send_via_meta_cloud_api(
+            norm_phone,
+            message_text,
+            meta_template_name=meta_tpl_name,
+            language_code=meta_lang,
+            body_params=body_params,
+        )
         log = WhatsAppLog.objects.create(
             template=template,
             event_code=event_code,
@@ -364,7 +468,9 @@ def dispatch_whatsapp(
         return {
             "ok": ok,
             "provider": provider,
+            "mode": "template" if meta_tpl_name else "text",
             "log_id": log.pk,
+            "external_message_id": msg_id,
             "wa_url": wa_url,
             "error": err,
         }
@@ -387,10 +493,107 @@ def dispatch_whatsapp(
     return {
         "ok": True,
         "provider": "wa_me",
+        "mode": "wa_me",
         "log_id": log.pk,
+        "external_message_id": "",
         "wa_url": wa_url,
         "error": "",
     }
+
+
+def send_meta_test_message(recipient_phone: str, *, sent_by=None) -> dict:
+    """
+    Sends Meta's pre-approved `hello_world` (en_US) test template directly to verify
+    Phone Number ID and Access Token — works even while WHATSAPP_PROVIDER is still 'wa_me'.
+    """
+    norm_phone = normalize_phone(recipient_phone)
+    if not norm_phone:
+        return {"ok": False, "error": "Enter a valid 10-digit mobile number (must be whitelisted in Meta Test Mode)."}
+
+    ok, msg_id, err = _send_via_meta_cloud_api(
+        norm_phone,
+        "Meta Cloud API connection test (hello_world template).",
+        meta_template_name="hello_world",
+        language_code="en_US",
+        body_params=None,
+    )
+    log = WhatsAppLog.objects.create(
+        event_code="META_API_TEST",
+        provider="meta_cloud_api",
+        recipient_type=RecipientType.CUSTOM,
+        recipient_name=f"Meta Test ({norm_phone})",
+        recipient_phone=norm_phone,
+        rendered_message="[Meta Test Template: hello_world (en_US)]",
+        status=WhatsAppLog.Status.SENT if ok else WhatsAppLog.Status.FAILED,
+        external_message_id=msg_id,
+        error_message=err,
+        sent_by=sent_by,
+    )
+    return {"ok": ok, "log_id": log.pk, "external_message_id": msg_id, "error": err}
+
+
+def process_meta_webhook_payload(payload: dict) -> int:
+    """
+    Updates WhatsAppLog delivery status (SENT -> DELIVERED -> READ / FAILED)
+    from Meta Cloud API webhook notifications. Returns number of logs updated.
+    """
+    status_map = {
+        "sent": WhatsAppLog.Status.SENT,
+        "delivered": WhatsAppLog.Status.DELIVERED,
+        "read": WhatsAppLog.Status.READ,
+        "failed": WhatsAppLog.Status.FAILED,
+    }
+    status_rank = {
+        WhatsAppLog.Status.SENT: 1,
+        WhatsAppLog.Status.DELIVERED: 2,
+        WhatsAppLog.Status.READ: 3,
+    }
+
+    updated = 0
+    now = timezone.now()
+
+    for entry in payload.get("entry") or []:
+        for change in entry.get("changes") or []:
+            value = change.get("value") or {}
+            for st in value.get("statuses") or []:
+                wamid = (st.get("id") or "").strip()
+                new_status = status_map.get((st.get("status") or "").lower())
+                if not wamid or not new_status:
+                    continue
+
+                log = WhatsAppLog.objects.filter(external_message_id=wamid).first()
+                if not log:
+                    continue
+
+                # Avoid downgrading out-of-order webhooks (e.g., READ -> DELIVERED)
+                if new_status in status_rank and log.status in status_rank:
+                    if status_rank[new_status] <= status_rank[log.status]:
+                        continue
+                if new_status == WhatsAppLog.Status.FAILED and log.status in (
+                    WhatsAppLog.Status.DELIVERED,
+                    WhatsAppLog.Status.READ,
+                ):
+                    continue
+
+                err_msg = log.error_message
+                if new_status == WhatsAppLog.Status.FAILED:
+                    errs = st.get("errors") or []
+                    if errs:
+                        e0 = errs[0]
+                        code = e0.get("code", "")
+                        title = e0.get("title") or e0.get("message") or "Delivery failed"
+                        details = (e0.get("error_data") or {}).get("details") or ""
+                        err_msg = f"Meta Webhook [{code}]: {title}" + (f" ({details})" if details else "")
+                    else:
+                        err_msg = "Meta Webhook reported delivery failure."
+
+                log.status = new_status
+                log.error_message = err_msg
+                log.status_updated_at = now
+                log.save(update_fields=["status", "error_message", "status_updated_at"])
+                updated += 1
+
+    return updated
 
 
 def send_staff_late_auto_alert(timelog: StaffTimeLog):
@@ -427,7 +630,9 @@ def send_staff_late_auto_alert(timelog: StaffTimeLog):
         template=tpl,
         target_user=timelog.staff,
         reference_key=resolved["reference_key"],
+        template_context=resolved["context"],
     )
+
 
 def get_unmarked_nudge_map(target_date=None) -> dict:
     """
@@ -440,7 +645,7 @@ def get_unmarked_nudge_map(target_date=None) -> dict:
         WhatsAppLog.objects.filter(
             event_code="UNMARKED_ATTENDANCE_NUDGE",
             reference_key__endswith=f":{date_iso}",
-            status__in=[WhatsAppLog.Status.OPENED_WAME, WhatsAppLog.Status.SENT],
+            status__in=SUCCESS_LOG_STATUSES,
         )
         .select_related("sent_by")
         .order_by("-sent_at")
@@ -498,6 +703,7 @@ def send_unmarked_attendance_alert_to_trainer(
         template=tpl,
         target_user=trainer,
         reference_key=ref_key,
+        template_context=resolved["context"],
     )
 
 
@@ -544,7 +750,6 @@ def auto_attendance_alert_for_not_marked_students(
         Attendance.objects.filter(date=target_date).values_list("student_course_id", flat=True)
     )
 
-    # Group unmarked active enrollments by trainer
     trainer_unmarked = {}
     for sc in active_qs:
         if sc.pk in marked_sc_ids:
@@ -578,6 +783,7 @@ def auto_attendance_alert_for_not_marked_students(
 
     return summary
 
+
 def get_monthly_attendance_log_map(year: int, month: int) -> dict:
     """
     Returns {student_id: latest WhatsAppLog} for MONTHLY_ATTENDANCE_PARENT in YYYY-MM.
@@ -588,7 +794,7 @@ def get_monthly_attendance_log_map(year: int, month: int) -> dict:
         WhatsAppLog.objects.filter(
             event_code="MONTHLY_ATTENDANCE_PARENT",
             reference_key__endswith=f":{ym}",
-            status__in=[WhatsAppLog.Status.OPENED_WAME, WhatsAppLog.Status.SENT],
+            status__in=SUCCESS_LOG_STATUSES,
         )
         .select_related("sent_by")
         .order_by("-sent_at")
@@ -648,7 +854,7 @@ def get_monthly_parent_attendance_rows(
                 "courses": [],
                 "centers": [],
                 "batches": [],
-                "day_statuses": {},  # {date: set(status_codes)}
+                "day_statuses": {},
             },
         )
         if sc.course and sc.course.code not in entry["courses"]:
@@ -684,7 +890,6 @@ def get_monthly_parent_attendance_rows(
         leave_days = 0
         holiday_days = 0
 
-        # Priority per distinct date: PRESENT/LATE > ABSENT > LEAVE > HOLIDAY
         for statuses in entry["day_statuses"].values():
             if Attendance.Status.PRESENT in statuses or Attendance.Status.LATE in statuses:
                 present_days += 1
@@ -729,7 +934,6 @@ def get_monthly_parent_attendance_rows(
             "last_sent": last_sent,
         })
 
-    # Lowest attendance floats near the top; students with 0 records go to the bottom
     rows.sort(key=lambda r: (r["total_days"] == 0, r["attendance_pct"], r["student"].name.lower()))
     return rows
 
@@ -808,6 +1012,7 @@ def send_monthly_attendance_to_parent(
         template=tpl,
         student=student,
         reference_key=ref_key,
+        template_context=resolved["context"],
     )
 
 
@@ -821,10 +1026,6 @@ def auto_send_monthly_parent_attendance(
 ) -> dict:
     """
     Bulk monthly parent attendance dispatcher (Meta Cloud API mode).
-    - Cron mode (force=False): runs only when WHATSAPP_PROVIDER=meta_cloud_api
-      and WHATSAPP_AUTO_SEND_MONTHLY_ATTENDANCE=True.
-    - Manager 1-click mode (force=True): sends immediately to all pending parents
-      who have attendance records and a valid guardian_mobile.
     """
     summary = {
         "sent": 0,
@@ -865,6 +1066,7 @@ def auto_send_monthly_parent_attendance(
 
     return summary
 
+
 def _format_batch_with_timing(batch_obj) -> tuple[str, str]:
     """Returns ('Batch Name (06:00 PM–07:00 PM)', '06:00 PM–07:00 PM') without empty parentheses."""
     if not batch_obj:
@@ -896,7 +1098,7 @@ def get_batch_transfer_log_map(transfer_ids) -> dict:
         WhatsAppLog.objects.filter(
             event_code__in=("BATCH_TRANSFER_APPROVED", "BATCH_TRANSFER_NEW_TRAINER"),
             reference_key__in=ref_keys,
-            status__in=[WhatsAppLog.Status.OPENED_WAME, WhatsAppLog.Status.SENT],
+            status__in=SUCCESS_LOG_STATUSES,
         )
         .select_related("sent_by")
         .order_by("-sent_at")
@@ -1009,7 +1211,9 @@ def send_batch_transfer_approved_whatsapp(
         student=student,
         target_user=target_user,
         reference_key=f"batch_transfer:{transfer_req.pk}:{recipient_type}",
+        template_context=resolved["context"],
     )
+
 
 def get_enquiry_whatsapp_log_map(enquiry_ids) -> dict:
     """
@@ -1029,7 +1233,7 @@ def get_enquiry_whatsapp_log_map(enquiry_ids) -> dict:
         WhatsAppLog.objects.filter(
             event_code__in=("ENQUIRY_INFO", "ENQUIRY_TELECALLER_UPDATE"),
             reference_key__in=ref_keys,
-            status__in=[WhatsAppLog.Status.OPENED_WAME, WhatsAppLog.Status.SENT],
+            status__in=SUCCESS_LOG_STATUSES,
         )
         .select_related("sent_by", "target_user")
         .order_by("-sent_at")
@@ -1096,6 +1300,7 @@ def send_enquiry_info_whatsapp(enquiry, *, sent_by=None) -> dict:
         sent_by=sent_by,
         template=tpl,
         reference_key=f"enquiry:{enquiry.pk}:ENQUIRY",
+        template_context=context,
     )
 
 
@@ -1178,4 +1383,5 @@ def send_enquiry_telecaller_update_whatsapp(
         template=tpl,
         target_user=target_tc,
         reference_key=f"enquiry:{enquiry.pk}:TELECALLER",
+        template_context=context,
     )

@@ -59,7 +59,18 @@ class WhatsAppTemplate(models.Model):
     meta_template_name = models.CharField(
         max_length=120,
         blank=True,
-        help_text="Optional Meta-approved template name when using meta_cloud_api mode.",
+        help_text="Meta-approved template name (e.g., fee_overdue_reminder). Required for business-initiated messages in meta_cloud_api mode.",
+    )
+    meta_language_code = models.CharField(
+        max_length=20,
+        default="en",
+        blank=True,
+        help_text="Meta template language code (e.g., en or en_US).",
+    )
+    meta_body_params = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Ordered variable names for Meta {{1}}, {{2}}... Leave blank to auto-detect order from body.",
     )
     is_active = models.BooleanField(default=True)
 
@@ -85,6 +96,8 @@ class WhatsAppLog(models.Model):
     class Status(models.TextChoices):
         OPENED_WAME = "OPENED_WAME", "Opened in WhatsApp (wa.me)"
         SENT = "SENT", "Sent (Cloud API)"
+        DELIVERED = "DELIVERED", "Delivered (Meta)"
+        READ = "READ", "Read (Meta)"
         FAILED = "FAILED", "Failed"
 
     template = models.ForeignKey(
@@ -121,7 +134,7 @@ class WhatsAppLog(models.Model):
     )
     rendered_message = models.TextField()
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.OPENED_WAME)
-    external_message_id = models.CharField(max_length=120, blank=True)
+    external_message_id = models.CharField(max_length=120, blank=True, db_index=True)
     error_message = models.TextField(blank=True)
 
     sent_by = models.ForeignKey(
@@ -132,9 +145,18 @@ class WhatsAppLog(models.Model):
         related_name="sent_whatsapp_logs",
     )
     sent_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    status_updated_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-sent_at"]
 
     def __str__(self):
         return f"[{self.event_code}] -> {self.recipient_name} ({self.status})"
+
+
+SUCCESS_LOG_STATUSES = (
+    WhatsAppLog.Status.OPENED_WAME,
+    WhatsAppLog.Status.SENT,
+    WhatsAppLog.Status.DELIVERED,
+    WhatsAppLog.Status.READ,
+)

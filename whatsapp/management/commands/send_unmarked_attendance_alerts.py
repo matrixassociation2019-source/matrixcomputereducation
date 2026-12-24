@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import datetime
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
@@ -19,8 +19,8 @@ from whatsapp.services import (
 
 class Command(BaseCommand):
     help = (
-        "Sends automated WhatsApp reminders to trainers who have unmarked active "
-        "student attendance for the target date (requires meta_cloud_api)."
+        "Sends automated WhatsApp nudges to trainers who still have unmarked active "
+        "student attendance for the target date (defaults to today in IST; requires meta_cloud_api)."
     )
 
     def add_arguments(self, parser):
@@ -38,23 +38,28 @@ class Command(BaseCommand):
         parser.add_argument(
             "--include-already-sent",
             action="store_true",
-            help="Send again even if the trainer was already alerted for this date.",
+            help="Send again even if a trainer was already nudged today.",
         )
         parser.add_argument(
             "--dry-run",
             action="store_true",
-            help="Preview which trainers would be alerted without sending or logging.",
+            help="Preview eligible trainers and skip counts without sending or logging.",
         )
 
-    def _parse_target_date(self, raw_date: str) -> date:
+    def _parse_target_date(self, raw_date: str):
         if not raw_date:
             return timezone.localdate()
         try:
-            return date.fromisoformat(raw_date.strip())
+            return datetime.strptime(raw_date.strip(), "%Y-%m-%d").date()
         except ValueError as exc:
-            raise CommandError("Invalid --date format. Use YYYY-MM-DD (e.g., 2026-12-22).") from exc
+            raise CommandError("Invalid --date format. Use YYYY-MM-DD (e.g., 2026-12-24).") from exc
 
-    def _preview(self, target_date: date, skip_already_sent: bool):
+    def _preview(self, target_date, skip_already_sent: bool):
+        date_label = target_date.strftime("%d %b %Y")
+        if target_date.weekday() == 6:
+            self.stdout.write(self.style.WARNING(f"[DRY RUN] {date_label} is Sunday (weekly off). 0 alerts would be sent."))
+            return
+
         active_qs = (
             StudentCourse.objects.filter(
                 status=StudentCourse.Status.ACTIVE,
@@ -77,26 +82,29 @@ class Command(BaseCommand):
 
         already_sent_map = get_unmarked_nudge_map(target_date) if skip_already_sent else {}
         would_send = 0
+        skipped_sent = 0
+        skipped_phone = 0
 
-        self.stdout.write(
-            self.style.NOTICE(f"[DRY RUN] Unmarked attendance check for {target_date.isoformat()}")
-        )
+        self.stdout.write(self.style.NOTICE(f"[DRY RUN] Unmarked attendance alerts for {date_label}"))
         for trainer_id, info in trainer_unmarked.items():
             trainer = info["trainer"]
             name = get_user_display_name(trainer)
-            count = info["count"]
             if skip_already_sent and trainer_id in already_sent_map:
-                self.stdout.write(f"  SKIP (already alerted): {name} — {count} unmarked")
+                skipped_sent += 1
                 continue
-            if not normalize_phone(get_user_phone(trainer)):
-                self.stdout.write(f"  SKIP (no phone): {name} — {count} unmarked")
+            phone = normalize_phone(get_user_phone(trainer))
+            if not phone:
+                skipped_phone += 1
+                self.stdout.write(f"  SKIP (No Phone): {name} ({info['count']} unmarked)")
                 continue
+
             would_send += 1
-            self.stdout.write(f"  WOULD SEND: {name} — {count} unmarked")
+            self.stdout.write(f"  WOULD SEND: {name} ({phone}) — {info['count']} unmarked student(s)")
 
         self.stdout.write(
             self.style.SUCCESS(
-                f"[DRY RUN] Total trainers matched: {len(trainer_unmarked)} | Would send: {would_send}"
+                f"[DRY RUN] {date_label}: would_send={would_send}, "
+                f"already_sent={skipped_sent}, no_phone={skipped_phone}"
             )
         )
 
@@ -105,15 +113,14 @@ class Command(BaseCommand):
         skip_already_sent = not options["include_already_sent"]
         force = options["force"]
         dry_run = options["dry_run"]
-
-        if target_date.weekday() == 6:
-            self.stdout.write(
-                self.style.WARNING(f"Skipped: {target_date.isoformat()} is Sunday (weekly off).")
-            )
-            return
+        date_label = target_date.strftime("%d %b %Y")
 
         if dry_run:
             self._preview(target_date, skip_already_sent=skip_already_sent)
+            return
+
+        if target_date.weekday() == 6:
+            self.stdout.write(self.style.WARNING(f"Skipped: {date_label} is Sunday (weekly off)."))
             return
 
         provider = get_provider()
@@ -136,14 +143,14 @@ class Command(BaseCommand):
             return
 
         summary = auto_attendance_alert_for_not_marked_students(
-            target_date=target_date,
+            target_date,
             sent_by=None,
             skip_already_sent=skip_already_sent,
             force=force,
         )
 
         self.stdout.write(
-            f"Unmarked attendance alerts ({target_date.isoformat()}): "
+            f"Unmarked attendance alerts ({date_label}): "
             f"sent={summary['sent']}, "
             f"skipped_already_sent={summary['skipped_already_sent']}, "
             f"skipped_no_phone={summary['skipped_no_phone']}, "

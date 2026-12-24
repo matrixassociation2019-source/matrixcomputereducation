@@ -1,103 +1,366 @@
 {% extends "base.html" %}
-{% block title %}WhatsApp Center &amp; Audit Logs{% endblock %}
+{% block title %}WhatsApp Command Hub{% endblock %}
+
+{% block extra_css %}
+<style>
+  .wa-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .wa-kpi-card {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .wa-kpi-card small {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #4b5563;
+  }
+  .wa-kpi-val {
+    font-size: 1.45rem;
+    font-weight: 800;
+    margin-top: 4px;
+    color: #111827;
+  }
+  .meta-test-card {
+    background: #fff;
+    border: 1px solid #bfdbfe;
+    border-top: 4px solid #2563eb;
+    border-radius: 10px;
+    padding: 14px 18px;
+    margin-bottom: 18px;
+  }
+  .meta-test-row {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-top: 10px;
+  }
+  .btn-whatsapp {
+    background: #25D366;
+    color: #fff !important;
+    border: 1px solid #16a34a;
+    font-weight: 600;
+  }
+  .btn-whatsapp:hover {
+    background: #16a34a;
+    color: #fff !important;
+  }
+  .btn-whatsapp:disabled {
+    opacity: 0.65;
+    cursor: wait;
+  }
+  .wa-badge-read {
+    background: #dbeafe;
+    color: #1d4ed8;
+    border: 1px solid #93c5fd;
+    font-weight: 700;
+  }
+  .wa-badge-delivered {
+    background: #dcfce7;
+    color: #15803d;
+    border: 1px solid #86efac;
+    font-weight: 700;
+  }
+  .wa-badge-sent {
+    background: #fef9c3;
+    color: #854d0e;
+    border: 1px solid #fde047;
+    font-weight: 700;
+  }
+  .wa-badge-wame {
+    background: #f3f4f6;
+    color: #374151;
+    border: 1px solid #d1d5db;
+    font-weight: 600;
+  }
+  .wa-msg-preview {
+    max-width: 320px;
+    white-space: pre-line;
+    font-size: 0.8rem;
+    color: #374151;
+    line-height: 1.4;
+  }
+  .wa-meta-id {
+    font-family: monospace;
+    font-size: 0.7rem;
+    color: #6b7280;
+    word-break: break-all;
+  }
+  .meta-feedback {
+    margin-top: 8px;
+    font-size: 0.83rem;
+    font-weight: 600;
+    display: none;
+  }
+  .meta-feedback.ok { color: #15803d; display: block; }
+  .meta-feedback.err { color: #dc2626; display: block; }
+</style>
+{% endblock %}
 
 {% block content %}
 <div class="page-header">
   <div>
     <h1 class="page-title">
-      WhatsApp Service &amp; Audit Log
-      <span class="badge {% if provider == 'meta_cloud_api' %}badge-active{% else %}badge-global{% endif %}">
-        {% if provider == 'meta_cloud_api' %}Meta Cloud API{% else %}Free wa.me Mode{% endif %}
-      </span>
+      WhatsApp Command Hub
+      {% if provider == "meta_cloud_api" %}
+        <span class="badge badge-active">Meta Cloud API ({{ meta_api_version }})</span>
+      {% else %}
+        <span class="badge badge-center">Free wa.me Mode</span>
+      {% endif %}
     </h1>
-    <p class="page-subtitle">Track every fee reminder, attendance alert, and staff notification sent across the institute.</p>
+    <p class="page-subtitle">
+      {% if is_manager %}
+        Audit all institute WhatsApp dispatches, track Meta delivery receipts, and test Cloud API connectivity.
+      {% else %}
+        Audit log of WhatsApp messages dispatched by your account.
+      {% endif %}
+    </p>
   </div>
   <div class="action-bar">
-    <button type="button" class="btn btn-wa wa-trigger-btn" data-wa-event="GENERAL_NOTICE">+ Quick Send</button>
     {% if is_manager %}
-      <a href="{% url 'whatsapp:template_list' %}" class="btn btn-dark">Manage Templates (Manager)</a>
+      <a href="{% url 'whatsapp:template_list' %}" class="btn btn-primary">Template Studio</a>
     {% endif %}
+    <a href="{% url 'dashboard' %}" class="btn btn-outline">&larr; Dashboard</a>
   </div>
 </div>
 
-<div class="card-grid" style="margin-bottom:20px;">
-  <div class="card" style="border-top:4px solid #16a34a;">
-    <small style="color:#4b5563;">Sent Today</small>
-    <h2 style="margin-top:4px; color:#065f46;">{{ kpis.today }}</h2>
+<!-- KPI Summary Strip -->
+<div class="wa-kpi-grid">
+  <div class="wa-kpi-card" style="border-top:4px solid #25D366;">
+    <small>Sent Today</small>
+    <div class="wa-kpi-val">{{ kpis.today }}</div>
   </div>
-  <div class="card" style="border-top:4px solid #2563eb;">
-    <small style="color:#4b5563;">Total Logged</small>
-    <h2 style="margin-top:4px;">{{ kpis.total }}</h2>
+  <div class="wa-kpi-card" style="border-top:4px solid #111827;">
+    <small>Total Dispatches</small>
+    <div class="wa-kpi-val">{{ kpis.total }}</div>
   </div>
-  <div class="card" style="border-top:4px solid #dc2626;">
-    <small style="color:#4b5563;">Failed Deliveries</small>
-    <h2 style="margin-top:4px; color:#dc2626;">{{ kpis.failed }}</h2>
+  <div class="wa-kpi-card" style="border-top:4px solid #2563eb;">
+    <small>Delivered / Read (Meta)</small>
+    <div class="wa-kpi-val">{{ kpis.delivered }}</div>
   </div>
-  <div class="card" style="border-top:4px solid #111111;">
-    <small style="color:#4b5563;">Active Templates</small>
-    <h2 style="margin-top:4px;">{{ kpis.active_templates }}</h2>
+  <div class="wa-kpi-card" style="border-top:4px solid #dc2626;">
+    <small>Failed</small>
+    <div class="wa-kpi-val" style="{% if kpis.failed %}color:#dc2626;{% endif %}">{{ kpis.failed }}</div>
+  </div>
+  <div class="wa-kpi-card" style="border-top:4px solid #d97706;">
+    <small>Active Templates</small>
+    <div class="wa-kpi-val">{{ kpis.active_templates }}</div>
   </div>
 </div>
 
-<form method="get" class="filter-bar" style="align-items:flex-end;">
-  <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Search recipient, phone, message...">
+<!-- Manager-Only 1-Click Test Meta Cloud API Card -->
+{% if is_manager %}
+  <div class="meta-test-card">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px;">
+      <div>
+        <h3 style="margin:0 0 3px; font-size:0.98rem;">
+          1-Click Meta Cloud API Connection Test
+          {% if meta_configured %}
+            <span class="badge badge-active">Credentials Detected</span>
+          {% else %}
+            <span class="badge badge-inactive">Credentials Missing in Env</span>
+          {% endif %}
+        </h3>
+        <p style="margin:0; font-size:0.82rem; color:#4b5563;">
+          Sends Meta's built-in <code>hello_world</code> (<code>en_US</code>) template via Graph API <strong>{{ meta_api_version }}</strong>
+          &mdash; works even while <code>WHATSAPP_PROVIDER=wa_me</code> so you can verify your Phone Number ID &amp; Token safely before switching live.
+        </p>
+      </div>
+      <div style="font-size:0.76rem; color:#4b5563; background:#f9fafb; border:1px solid #e5e7eb; padding:6px 10px; border-radius:6px;">
+        <strong>Webhook URL:</strong> <code>{{ request.scheme }}://{{ request.get_host }}{% url 'whatsapp:meta_webhook' %}</code>
+      </div>
+    </div>
+
+    <form id="meta-test-form" method="post" action="{% url 'whatsapp:meta_test' %}" class="meta-test-row">
+      {% csrf_token %}
+      <input type="text"
+             id="meta-test-phone"
+             name="test_phone"
+             value="{{ manager_phone }}"
+             class="form-control"
+             placeholder="10-digit whitelisted test number (e.g., 9876543210)"
+             style="max-width:300px; font-size:0.86rem;"
+             required>
+      <button type="submit" id="meta-test-btn" class="btn btn-whatsapp btn-sm" {% if not meta_configured %}title="Set WHATSAPP_META_PHONE_NUMBER_ID and WHATSAPP_META_ACCESS_TOKEN first"{% endif %}>
+        Send Test Meta Message
+      </button>
+      <small style="color:#6b7280; font-size:0.78rem;">
+        In Meta Test Mode, the recipient number must be verified under <em>API Setup &rarr; Manage phone number list</em>.
+      </small>
+    </form>
+    <div id="meta-test-feedback" class="meta-feedback"></div>
+  </div>
+{% endif %}
+
+<!-- Filter Bar -->
+<form method="get" class="filter-bar">
+  <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Search recipient name, phone, or message...">
+
   <select name="event" class="form-control">
     <option value="">All Events</option>
-    {% for t in templates %}
-      <option value="{{ t.event_code }}" {% if selected_event == t.event_code %}selected{% endif %}>{{ t.title }}</option>
+    {% for tpl in templates %}
+      <option value="{{ tpl.event_code }}" {% if selected_event == tpl.event_code %}selected{% endif %}>
+        {{ tpl.title }}
+      </option>
     {% endfor %}
+    <option value="META_API_TEST" {% if selected_event == "META_API_TEST" %}selected{% endif %}>
+      Meta API Connection Test
+    </option>
   </select>
+
   <select name="status" class="form-control">
     <option value="">All Statuses</option>
-    <option value="OPENED_WAME" {% if selected_status == 'OPENED_WAME' %}selected{% endif %}>Opened (wa.me)</option>
-    <option value="SENT" {% if selected_status == 'SENT' %}selected{% endif %}>Sent (Cloud API)</option>
-    <option value="FAILED" {% if selected_status == 'FAILED' %}selected{% endif %}>Failed</option>
+    <option value="READ" {% if selected_status == "READ" %}selected{% endif %}>Read (Meta)</option>
+    <option value="DELIVERED" {% if selected_status == "DELIVERED" %}selected{% endif %}>Delivered (Meta)</option>
+    <option value="SENT" {% if selected_status == "SENT" %}selected{% endif %}>Sent (Cloud API)</option>
+    <option value="OPENED_WAME" {% if selected_status == "OPENED_WAME" %}selected{% endif %}>Opened in wa.me</option>
+    <option value="FAILED" {% if selected_status == "FAILED" %}selected{% endif %}>Failed</option>
   </select>
-  <button type="submit" class="btn btn-dark">Filter</button>
-  <a href="{% url 'whatsapp:hub' %}" class="btn btn-outline">Reset</a>
+
+  <button type="submit" class="btn btn-dark btn-sm">Filter</button>
+  {% if q or selected_event or selected_status %}
+    <a href="{% url 'whatsapp:hub' %}" class="btn btn-outline btn-sm">Clear</a>
+  {% endif %}
 </form>
 
+<!-- Audit Log Table -->
 <div class="table-wrap">
   <table>
     <thead>
       <tr>
-        <th>Time</th>
-        <th>Event &amp; Recipient</th>
+        <th>Sent At</th>
+        <th>Event &amp; Provider</th>
+        <th>Recipient</th>
         <th>Message</th>
+        <th>Delivery Status</th>
         <th>Sent By</th>
-        <th>Status</th>
       </tr>
     </thead>
     <tbody>
       {% for log in logs %}
         <tr>
-          <td style="white-space:nowrap; font-size:0.82rem;">
-            {{ log.sent_at|date:"d M Y" }}<br>
-            <small style="color:#6b7280;">{{ log.sent_at|time:"h:i A" }}</small>
+          <td style="font-size:0.82rem; white-space:nowrap;">
+            <strong>{{ log.sent_at|date:"d M Y" }}</strong><br>
+            <span style="color:#6b7280;">{{ log.sent_at|date:"h:i A" }}</span>
           </td>
-          <td style="font-size:0.84rem;">
-            <span class="badge badge-cat">{{ log.event_code }}</span><br>
-            <strong>{{ log.recipient_name }}</strong>
-            <small style="color:#6b7280;">({{ log.get_recipient_type_display }})</small><br>
-            <small style="color:#4b5563;">+{{ log.recipient_phone }}</small>
-          </td>
-          <td style="max-width:380px; font-size:0.82rem; white-space:pre-line; color:#374151;">
-            {{ log.rendered_message|truncatechars:220 }}
-            {% if log.error_message %}
-              <div style="color:#dc2626; margin-top:4px;"><strong>Error:</strong> {{ log.error_message }}</div>
+          <td style="font-size:0.82rem;">
+            <strong>{{ log.template.title|default:log.event_code }}</strong><br>
+            <span class="badge badge-cat">{{ log.event_code }}</span>
+            {% if log.provider == "meta_cloud_api" %}
+              <span class="badge badge-active" style="font-size:0.68rem;">Meta API</span>
+            {% else %}
+              <span class="badge wa-badge-wame" style="font-size:0.68rem;">wa.me</span>
             {% endif %}
           </td>
-          <td style="font-size:0.84rem;">{{ log.sent_by.get_full_name|default:log.sent_by.username|default:"Auto" }}</td>
+          <td style="font-size:0.83rem;">
+            <strong>{{ log.recipient_name }}</strong><br>
+            <span style="color:#4b5563;">{{ log.recipient_phone }}</span>
+            <div><span class="badge badge-center" style="font-size:0.68rem;">{{ log.get_recipient_type_display }}</span></div>
+          </td>
           <td>
-            <span class="badge {% if log.status == 'FAILED' %}badge-inactive{% else %}badge-active{% endif %}">
-              {{ log.get_status_display }}
-            </span>
+            <div class="wa-msg-preview">{{ log.rendered_message|truncatechars:180 }}</div>
+            {% if log.external_message_id %}
+              <div class="wa-meta-id" title="{{ log.external_message_id }}">
+                ID: {{ log.external_message_id|truncatechars:34 }}
+              </div>
+            {% endif %}
+          </td>
+          <td style="font-size:0.8rem;">
+            {% if log.status == "READ" %}
+              <span class="badge wa-badge-read">&#10003;&#10003; Read</span>
+            {% elif log.status == "DELIVERED" %}
+              <span class="badge wa-badge-delivered">&#10003;&#10003; Delivered</span>
+            {% elif log.status == "SENT" %}
+              <span class="badge wa-badge-sent">&#10003; Sent (API)</span>
+            {% elif log.status == "OPENED_WAME" %}
+              <span class="badge wa-badge-wame">wa.me Opened</span>
+            {% else %}
+              <span class="badge badge-inactive">Failed</span>
+            {% endif %}
+
+            {% if log.status_updated_at %}
+              <div style="font-size:0.72rem; color:#6b7280; margin-top:3px;">
+                Updated {{ log.status_updated_at|date:"d M, h:i A" }}
+              </div>
+            {% endif %}
+
+            {% if log.error_message %}
+              <div style="font-size:0.74rem; color:#dc2626; margin-top:4px; max-width:240px;">
+                {{ log.error_message|truncatechars:140 }}
+              </div>
+            {% endif %}
+          </td>
+          <td style="font-size:0.82rem; color:#4b5563;">
+            {% if log.sent_by %}
+              {{ log.sent_by.get_full_name|default:log.sent_by.username }}
+            {% else %}
+              <em>Auto / System</em>
+            {% endif %}
           </td>
         </tr>
       {% empty %}
-        <tr><td colspan="5">No WhatsApp messages logged yet.</td></tr>
+        <tr><td colspan="6">No WhatsApp logs match the current filters.</td></tr>
       {% endfor %}
     </tbody>
   </table>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+{% if is_manager %}
+<script>
+  (function () {
+    const form = document.getElementById("meta-test-form");
+    const btn = document.getElementById("meta-test-btn");
+    const feedback = document.getElementById("meta-test-feedback");
+    if (!form || !btn || !feedback) return;
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const origText = btn.textContent.trim();
+      btn.disabled = true;
+      btn.textContent = "Sending Test...";
+      feedback.className = "meta-feedback";
+      feedback.textContent = "";
+
+      const csrfToken = form.querySelector('input[name="csrfmiddlewaretoken"]')?.value || "";
+
+      try {
+        const resp = await fetch(form.action, {
+          method: "POST",
+          headers: {
+            "X-CSRFToken": csrfToken,
+            "X-Requested-With": "XMLHttpRequest",
+          },
+          body: new FormData(form),
+        });
+        const data = await resp.json();
+        if (data.ok) {
+          feedback.className = "meta-feedback ok";
+          feedback.textContent = `Test sent! Meta wamid: ${data.external_message_id || "queued"}. Refreshing log...`;
+          setTimeout(() => window.location.reload(), 1200);
+        } else {
+          feedback.className = "meta-feedback err";
+          feedback.textContent = data.error || "Meta Cloud API test failed.";
+          btn.disabled = false;
+          btn.textContent = origText;
+        }
+      } catch (err) {
+        feedback.className = "meta-feedback err";
+        feedback.textContent = "Network error while contacting Meta Cloud API.";
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    });
+  })();
+</script>
+{% endif %}
 {% endblock %}

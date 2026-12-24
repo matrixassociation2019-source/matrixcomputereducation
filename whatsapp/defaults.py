@@ -4,6 +4,7 @@ from .models import RecipientType, WhatsAppTemplate
 ALL_STAFF_ROLES = [
     RoleChoices.MANAGER,
     RoleChoices.COUNSELLOR,
+    RoleChoices.TELECALLER,
     RoleChoices.TRAINER,
     RoleChoices.BATCH_MANAGER,
     RoleChoices.COURSE_MANAGER,
@@ -371,21 +372,25 @@ DEFAULT_TEMPLATES_MAP = {item["event_code"]: item for item in DEFAULT_TEMPLATES}
 
 
 def ensure_default_templates():
-    """Seeds missing default templates once without overwriting Manager customizations."""
-    for item in DEFAULT_TEMPLATES:
-        WhatsAppTemplate.objects.get_or_create(
+    """Seeds missing default templates in 1 query without overwriting Manager customizations."""
+    existing_codes = set(WhatsAppTemplate.objects.values_list("event_code", flat=True))
+    missing = [
+        WhatsAppTemplate(
             event_code=item["event_code"],
-            defaults={
-                "title": item["title"],
-                "category": item["category"],
-                "body": item["body"],
-                "allowed_sender_roles": item["allowed_sender_roles"],
-                "allowed_recipient_types": item["allowed_recipient_types"],
-                "default_recipient_type": item["default_recipient_type"],
-                "available_variables": item["available_variables"],
-                "is_active": True,
-            },
+            title=item["title"],
+            category=item["category"],
+            body=item["body"],
+            allowed_sender_roles=item["allowed_sender_roles"],
+            allowed_recipient_types=item["allowed_recipient_types"],
+            default_recipient_type=item["default_recipient_type"],
+            available_variables=item["available_variables"],
+            is_active=True,
         )
+        for item in DEFAULT_TEMPLATES
+        if item["event_code"] not in existing_codes
+    ]
+    if missing:
+        WhatsAppTemplate.objects.bulk_create(missing, ignore_conflicts=True)
 
 
 def reset_template_to_default(template: WhatsAppTemplate, user=None) -> bool:

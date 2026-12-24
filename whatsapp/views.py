@@ -1,13 +1,18 @@
+import hashlib
+import hmac
 import json
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Q
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.decorators import method_decorator
 from django.views import View
+from django.views.decorators.csrf import csrf_exempt
 
 from accounts.mixins import RoleRequiredMixin
 from accounts.models import RoleChoices, User
@@ -24,8 +29,12 @@ from .models import RecipientType, WhatsAppLog, WhatsAppTemplate
 from .services import (
     dispatch_whatsapp,
     get_provider,
+    get_user_phone,
+    is_meta_configured,
+    process_meta_webhook_payload,
     render_template_body,
     resolve_context_and_recipients,
+    send_meta_test_message,
     user_can_use_template,
 )
 
@@ -45,7 +54,7 @@ EXTRA_CONTEXT_KEYS = (
 class WhatsAppHubView(LoginRequiredMixin, View):
     """
     Central WhatsApp Audit Log & Command Hub:
-    - Managers see all institute logs + link to Manager Template Studio.
+    - Managers see all institute logs + link to Manager Template Studio + 1-click Meta API test.
     - Non-manager staff see only logs they sent.
     """
     template_name = "whatsapp/hub.html"
@@ -82,6 +91,9 @@ class WhatsAppHubView(LoginRequiredMixin, View):
             {
                 "logs": qs[:100],
                 "provider": get_provider(),
+                "meta_configured": is_meta_configured(),
+                "meta_api_version": getattr(settings, "WHATSAPP_META_API_VERSION", "v27.0"),
+                "manager_phone": get_user_phone(request.user) if is_manager else "",
                 "is_manager": is_manager,
                 "templates": WhatsAppTemplate.objects.order_by("title"),
                 "selected_event": event_filter,
@@ -90,11 +102,79 @@ class WhatsAppHubView(LoginRequiredMixin, View):
                 "kpis": {
                     "today": base_stats_qs.filter(sent_at__date=today).count(),
                     "total": base_stats_qs.count(),
+                    "delivered": base_stats_qs.filter(
+                        status__in=(WhatsAppLog.Status.DELIVERED, WhatsAppLog.Status.READ)
+                    ).count(),
                     "failed": base_stats_qs.filter(status=WhatsAppLog.Status.FAILED).count(),
                     "active_templates": WhatsAppTemplate.objects.filter(is_active=True).count(),
                 },
             },
         )
+
+
+class WhatsAppMetaTestView(RoleRequiredMixin, View):
+    """
+    Manager-only 1-click Meta Cloud API connection test.
+    Sends Meta's pre-approved `hello_world` (en_US) template directly so credentials
+    can be verified before switching WHATSAPP_PROVIDER to meta_cloud_api.
+    """
+    allowed_roles = [RoleChoices.MANAGER]
+
+    def post(self, request):
+        phone = (request.POST.get("test_phone") or "").strip() or get_user_phone(request.user)
+        result = send_meta_test_message(phone, sent_by=request.user)
+
+        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+            return JsonResponse(result, status=200 if result.get("ok") else 400)
+
+        if result.get("ok"):
+            messages.success(
+                request,
+                f"Meta Cloud API test sent to {phone}! (wamid: {result.get('external_message_id') or 'queued'})",
+            )
+        else:
+            messages.error(request, result.get("error") or "Meta Cloud API test failed.")
+        return redirect("whatsapp:hub")
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class WhatsAppMetaWebhookView(View):
+    """
+    Meta WhatsApp Cloud API Webhook endpoint (`/whatsapp/webhook/`):
+    - GET: completes Meta's hub.challenge verification handshake.
+    - POST: verifies X-Hub-Signature-256 (if WHATSAPP_META_APP_SECRET is set)
+      and updates WhatsAppLog records to DELIVERED / READ / FAILED in real time.
+    """
+
+    def get(self, request):
+        mode = request.GET.get("hub.mode", "")
+        token = request.GET.get("hub.verify_token", "")
+        challenge = request.GET.get("hub.challenge", "")
+        expected_token = getattr(settings, "WHATSAPP_META_VERIFY_TOKEN", "").strip()
+
+        if mode == "subscribe" and expected_token and hmac.compare_digest(token, expected_token):
+            return HttpResponse(challenge, content_type="text/plain", status=200)
+        return HttpResponse("Forbidden", status=403)
+
+    def post(self, request):
+        app_secret = getattr(settings, "WHATSAPP_META_APP_SECRET", "").strip()
+        if app_secret:
+            sig_header = request.headers.get("X-Hub-Signature-256", "")
+            expected_sig = "sha256=" + hmac.new(
+                app_secret.encode("utf-8"),
+                request.body,
+                hashlib.sha256,
+            ).hexdigest()
+            if not sig_header or not hmac.compare_digest(sig_header, expected_sig):
+                return HttpResponse("Invalid signature", status=403)
+
+        try:
+            payload = json.loads(request.body.decode("utf-8") or "{}")
+        except ValueError:
+            return HttpResponse("Invalid JSON", status=400)
+
+        process_meta_webhook_payload(payload)
+        return HttpResponse("OK", status=200)
 
 
 class TemplateListView(RoleRequiredMixin, View):
@@ -256,6 +336,7 @@ class WhatsAppPrepareAPIView(LoginRequiredMixin, View):
                 "id": t.pk,
                 "event_code": t.event_code,
                 "title": t.title,
+                "meta_template_name": t.meta_template_name or "",
                 "default_recipient_type": t.default_recipient_type,
                 "allowed_recipient_types": t.allowed_recipient_types or [],
                 "rendered_body": render_template_body(t.body, resolved["context"]),
@@ -265,7 +346,6 @@ class WhatsAppPrepareAPIView(LoginRequiredMixin, View):
         if selected_tpl_id is None and templates_payload:
             selected_tpl_id = templates_payload[0]["id"]
 
-        # Anti-spam check: show last sent alert for this reference_key
         last_sent = None
         if resolved["reference_key"]:
             last_log = (
@@ -302,7 +382,8 @@ class WhatsAppPrepareAPIView(LoginRequiredMixin, View):
 class WhatsAppSendAPIView(LoginRequiredMixin, View):
     """
     POST /whatsapp/api/send/
-    Enforces template access rules, dispatches via wa.me or Meta Cloud API, and writes WhatsAppLog.
+    Enforces template access rules, resolves template context for Meta {{1}}, {{2}} parameters,
+    dispatches via wa.me or Meta Cloud API v27.0, and writes WhatsAppLog.
     """
 
     def post(self, request):
@@ -310,6 +391,9 @@ class WhatsAppSendAPIView(LoginRequiredMixin, View):
         recipient_phone = (request.POST.get("recipient_phone") or "").strip()
         recipient_name = (request.POST.get("recipient_name") or "").strip() or "Recipient"
         recipient_type = (request.POST.get("recipient_type") or RecipientType.CUSTOM).strip()
+        if recipient_type not in RecipientType.values:
+            recipient_type = RecipientType.CUSTOM
+
         reference_key = (request.POST.get("reference_key") or "").strip()
         student_id = (request.POST.get("student_id") or "").strip()
         target_user_id = (request.POST.get("target_user_id") or "").strip()
@@ -326,33 +410,31 @@ class WhatsAppSendAPIView(LoginRequiredMixin, View):
         if not submitted_message:
             return JsonResponse({"ok": False, "error": "Message cannot be empty."}, status=400)
 
-        # Non-managers always send the exact template wording (Managers may customize on the fly)
-        if not is_manager:
-            schedule_id = reference_key.split(":")[1] if reference_key.startswith("schedule:") else None
-            timelog_id = reference_key.split(":")[1] if reference_key.startswith("timelog:") else None
+        schedule_id = reference_key.split(":")[1] if reference_key.startswith("schedule:") else None
+        timelog_id = reference_key.split(":")[1] if reference_key.startswith("timelog:") else None
 
+        extra = {}
+        try:
+            parsed = json.loads(request.POST.get("extra_context") or "{}")
+            if isinstance(parsed, dict):
+                extra = {
+                    k: str(v)
+                    for k, v in parsed.items()
+                    if k in EXTRA_CONTEXT_KEYS and v is not None and v != ""
+                }
+        except ValueError:
             extra = {}
-            try:
-                parsed = json.loads(request.POST.get("extra_context") or "{}")
-                if isinstance(parsed, dict):
-                    extra = {
-                        k: str(v)
-                        for k, v in parsed.items()
-                        if k in EXTRA_CONTEXT_KEYS and v is not None and v != ""
-                    }
-            except ValueError:
-                extra = {}
 
-            resolved = resolve_context_and_recipients(
-                student_id=student_id or None,
-                schedule_id=schedule_id,
-                timelog_id=timelog_id,
-                target_user_id=target_user_id or None,
-                extra=extra,
-            )
-            final_message = render_template_body(tpl.body, resolved["context"])
-        else:
-            final_message = submitted_message
+        resolved = resolve_context_and_recipients(
+            student_id=student_id or None,
+            schedule_id=schedule_id,
+            timelog_id=timelog_id,
+            target_user_id=target_user_id or None,
+            extra=extra,
+        )
+
+        # Non-managers always send exact template wording; Managers may customize free-form text
+        final_message = submitted_message if is_manager else render_template_body(tpl.body, resolved["context"])
 
         student = Student.objects.filter(pk=int(student_id)).first() if student_id.isdigit() else None
         target_user = User.objects.filter(pk=int(target_user_id)).first() if target_user_id.isdigit() else None
@@ -368,6 +450,7 @@ class WhatsAppSendAPIView(LoginRequiredMixin, View):
             student=student,
             target_user=target_user,
             reference_key=reference_key,
+            template_context=resolved["context"],
         )
         status_code = 200 if result["ok"] else 400
         return JsonResponse(result, status=status_code)

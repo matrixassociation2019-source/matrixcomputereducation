@@ -13,4 +13,6 @@ urlpatterns = [
     path("templates/<int:pk>/reset/", views.TemplateResetView.as_view(), name="template_reset"),
     path("api/prepare/", views.WhatsAppPrepareAPIView.as_view(), name="api_prepare"),
     path("api/send/", views.WhatsAppSendAPIView.as_view(), name="api_send"),
+    path("meta-test/", views.WhatsAppMetaTestView.as_view(), name="meta_test"),
+    path("webhook/", views.WhatsAppMetaWebhookView.as_view(), name="meta_webhook"),
 ]
