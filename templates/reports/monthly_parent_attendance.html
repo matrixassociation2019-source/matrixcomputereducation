@@ -6,7 +6,7 @@
   .row-low-att { background:#fef2f2 !important; }
   .btn-whatsapp { background:#25D366; color:#fff !important; border:1px solid #16a34a; font-weight:600; }
   .btn-whatsapp:hover { background:#16a34a; color:#fff !important; }
-  .btn-whatsapp:disabled { opacity:0.65; cursor:wait; }
+  .btn-whatsapp:disabled { opacity:0.65; cursor:not-allowed; }
   .wa-sent-meta { font-size:0.72rem; color:#065f46; margin-top:3px; display:block; }
   .pct-pill { display:inline-block; padding:3px 8px; border-radius:999px; font-weight:700; font-size:0.78rem; }
   .pct-good { background:#dcfce7; color:#166534; }
@@ -21,17 +21,17 @@
   <div>
     <h1 class="page-title">Monthly Parent Attendance Report</h1>
     <p class="page-subtitle">
-      Showing <strong>{{ month_label }}</strong> &bull;
+      Showing <strong>{{ month_label }}</strong> •
       Send monthly attendance summaries directly to each student's Guardian / Parent WhatsApp.
     </p>
   </div>
   <div class="action-bar">
-    <a href="{% url 'reports:hub' %}" class="btn btn-outline">&larr; Reports Hub</a>
-    <a href="?month={{ this_ym }}&center={{ selected_center }}&batch={{ selected_batch }}&trainer={{ selected_trainer }}"
+    <a href="{% url 'reports:hub' %}" class="btn btn-outline">← Reports Hub</a>
+    <a href="?month={{ this_ym }}¢er={{ selected_center }}&batch={{ selected_batch }}&trainer={{ selected_trainer }}&q={{ search_q|urlencode }}{% if only_low %}&only_low=1{% endif %}{% if only_unsent %}&only_unsent=1{% endif %}"
        class="btn btn-sm {% if selected_ym == this_ym %}btn-dark{% else %}btn-outline{% endif %}">This Month</a>
-    <a href="?month={{ last_ym }}&center={{ selected_center }}&batch={{ selected_batch }}&trainer={{ selected_trainer }}"
+    <a href="?month={{ last_ym }}¢er={{ selected_center }}&batch={{ selected_batch }}&trainer={{ selected_trainer }}&q={{ search_q|urlencode }}{% if only_low %}&only_low=1{% endif %}{% if only_unsent %}&only_unsent=1{% endif %}"
        class="btn btn-sm {% if selected_ym == last_ym %}btn-dark{% else %}btn-outline{% endif %}">Last Month</a>
-    <a href="?month={{ selected_ym }}&center={{ selected_center }}&batch={{ selected_batch }}&trainer={{ selected_trainer }}&q={{ search_q|urlencode }}{% if only_low %}&only_low=1{% endif %}{% if only_unsent %}&only_unsent=1{% endif %}&export=csv"
+    <a href="?month={{ selected_ym }}¢er={{ selected_center }}&batch={{ selected_batch }}&trainer={{ selected_trainer }}&q={{ search_q|urlencode }}{% if only_low %}&only_low=1{% endif %}{% if only_unsent %}&only_unsent=1{% endif %}&export=csv"
        class="btn btn-primary">
       Export CSV
     </a>
@@ -118,24 +118,46 @@
   </div>
 </div>
 
-<!-- Table Header + Optional Meta Cloud API Bulk Auto-Send -->
+<!-- Table Header + Manager 1-Click Bulk Send (Meta Cloud API) -->
 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
   <div>
-    <h3 style="margin:0;">Student Monthly Attendance &mdash; {{ month_label }}</h3>
+    <h3 style="margin:0;">Student Monthly Attendance — {{ month_label }}</h3>
     <small style="color:#4b5563;">
       Messages use the Manager-editable <strong>Monthly Attendance Report (Parent)</strong> template.
     </small>
   </div>
 
-  {% if is_manager and wa_provider == "meta_cloud_api" and kpis.ready_pending_count > 0 %}
-    <form method="post" style="margin:0;" onsubmit="return confirm('Send monthly attendance WhatsApp to all {{ kpis.ready_pending_count }} pending parents?');">
-      {% csrf_token %}
-      <input type="hidden" name="action" value="send_all">
-      <input type="hidden" name="month" value="{{ selected_ym }}">
-      <button type="submit" class="btn btn-whatsapp btn-sm">
-        Auto-Send to All {{ kpis.ready_pending_count }} Pending Parents
+  {% if is_manager %}
+    {% if wa_provider == "meta_cloud_api" %}
+      {% if kpis.ready_pending_count > 0 %}
+        <form method="post" id="js-bulk-parent-wa-form" style="margin:0;">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="send_all">
+          <input type="hidden" name="month" value="{{ selected_ym }}">
+          <button
+            type="submit"
+            id="js-bulk-parent-wa-btn"
+            class="btn btn-whatsapp btn-sm"
+            data-month-label="{{ month_label }}"
+            data-pending-count="{{ kpis.ready_pending_count }}"
+            data-is-filtered="{% if selected_center or selected_batch or selected_trainer or search_q or only_low %}1{% else %}0{% endif %}"
+          >
+            Send to All Pending Parents ({{ kpis.ready_pending_count }})
+          </button>
+        </form>
+      {% else %}
+        <span class="badge badge-active">All Eligible Parents Sent</span>
+      {% endif %}
+    {% else %}
+      <button
+        type="button"
+        class="btn btn-outline btn-sm"
+        disabled
+        title="Switch WHATSAPP_PROVIDER=meta_cloud_api to enable 1-click bulk sending"
+      >
+        Bulk Send (Cloud API Only)
       </button>
-    </form>
+    {% endif %}
   {% endif %}
 </div>
 
@@ -143,7 +165,7 @@
   <table>
     <thead>
       <tr>
-        <th>Student &amp; Course</th>
+        <th>Student & Course</th>
         <th>Guardian / Parent</th>
         <th>Present (Late)</th>
         <th>Absent</th>
@@ -161,7 +183,7 @@
             </a>
             <small style="color:#4b5563;">({{ r.student.short_id }})</small><br>
             <span class="badge badge-cat">{{ r.courses_display }}</span>
-            <small style="color:#6b7280;">{{ r.center_display }} &bull; {{ r.batch_display }}</small>
+            <small style="color:#6b7280;">{{ r.center_display }} • {{ r.batch_display }}</small>
           </td>
           <td style="font-size:0.86rem;">
             <strong>{{ r.guardian_name }}</strong><br>
@@ -169,7 +191,7 @@
               <small style="color:#374151;">{{ r.guardian_mobile }}</small>
             {% else %}
               <span class="badge badge-inactive">No Guardian Phone</span>
-              <a href="{% url 'students:student_detail' r.student.pk %}" style="font-size:0.75rem; margin-left:4px;">Add &rarr;</a>
+              <a href="{% url 'students:student_detail' r.student.pk %}" style="font-size:0.75rem; margin-left:4px;">Add →</a>
             {% endif %}
           </td>
           <td style="color:#065f46;">
@@ -211,7 +233,7 @@
           </td>
         </tr>
       {% empty %}
-        <tr><td colspan="7">No active students match the selected filters.</td></tr>
+        <tr><td colspan="7" style="text-align:center; padding:20px; color:#6b7280;">No active students match the selected filters.</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -221,6 +243,29 @@
 
 <script>
   (function () {
+    // 1. Bulk send confirmation + double-click lock
+    const bulkForm = document.getElementById("js-bulk-parent-wa-form");
+    const bulkBtn = document.getElementById("js-bulk-parent-wa-btn");
+    if (bulkForm && bulkBtn) {
+      bulkForm.addEventListener("submit", (e) => {
+        const monthLabel = bulkBtn.dataset.monthLabel;
+        const count = bulkBtn.dataset.pendingCount;
+        const isFiltered = bulkBtn.dataset.isFiltered === "1";
+
+        const msg = isFiltered
+          ? `Filters are currently active (showing ${count} pending here), but Bulk Send dispatches ${monthLabel} attendance to ALL unsent parents across the entire institute. Continue?`
+          : `Send ${monthLabel} attendance WhatsApp to all ${count} pending parent(s)?`;
+
+        if (!confirm(msg)) {
+          e.preventDefault();
+          return;
+        }
+        bulkBtn.disabled = true;
+        bulkBtn.textContent = "Sending to parents...";
+      });
+    }
+
+    // 2. Per-row WhatsApp dispatch
     const csrfInput = document.getElementById("wa-csrf-token");
     document.querySelectorAll(".js-parent-wa-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -242,8 +287,14 @@
             },
             body: formData,
           });
+
+          const contentType = resp.headers.get("content-type") || "";
+          if (!contentType.includes("application/json")) {
+            throw new Error(`Unexpected server response (HTTP ${resp.status}). Please reload and try again.`);
+          }
+
           const result = await resp.json();
-          if (result.ok) {
+          if (resp.ok && result.ok) {
             if (result.provider === "wa_me" && result.wa_url) {
               window.open(result.wa_url, "_blank", "noopener,noreferrer");
             }
@@ -254,7 +305,7 @@
             btn.textContent = originalText;
           }
         } catch (err) {
-          alert("Network error while sending WhatsApp report.");
+          alert(err.message || "Network error while sending WhatsApp report.");
           btn.disabled = false;
           btn.textContent = originalText;
         }

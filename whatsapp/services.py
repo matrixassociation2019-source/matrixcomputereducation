@@ -1,3 +1,4 @@
+from datetime import datetime, time,timedelta
 import json
 import re
 import requests
@@ -1386,6 +1387,202 @@ def send_enquiry_telecaller_update_whatsapp(
         reference_key=f"enquiry:{enquiry.pk}:TELECALLER",
         template_context=context,
     )
+
+def _ist_day_bounds(target_date=None):
+    """Returns timezone-aware (start_of_day, end_of_day) for target_date in active TIME_ZONE."""
+    target_date = target_date or timezone.localdate()
+    tz = timezone.get_current_timezone()
+    day_start = timezone.make_aware(datetime.combine(target_date, time.min), tz)
+    day_end = timezone.make_aware(datetime.combine(target_date, time.max), tz)
+    return day_start, day_end
+
+
+def get_telecaller_update_sent_today_ids(enquiry_ids, target_date=None) -> set[int]:
+    """
+    Returns enquiry IDs that already received a successful ENQUIRY_TELECALLER_UPDATE
+    on `target_date` (prevents same-day duplicate pings if manually/auto sent earlier).
+    """
+    ids = [int(i) for i in enquiry_ids if i]
+    if not ids:
+        return set()
+
+    day_start, day_end = _ist_day_bounds(target_date)
+    ref_keys = [f"enquiry:{eid}:TELECALLER" for eid in ids]
+    matched_keys = WhatsAppLog.objects.filter(
+        event_code="ENQUIRY_TELECALLER_UPDATE",
+        reference_key__in=ref_keys,
+        status__in=SUCCESS_LOG_STATUSES,
+        sent_at__range=(day_start, day_end),
+    ).values_list("reference_key", flat=True)
+
+    sent_ids = set()
+    for rk in matched_keys:
+        parts = (rk or "").split(":")
+        if len(parts) == 3 and parts[1].isdigit():
+            sent_ids.add(int(parts[1]))
+    return sent_ids
+
+
+def get_due_enquiry_followups_queryset(
+    now=None,
+    *,
+    lead_minutes: int = 5,
+    include_already_reminded: bool = False,
+):
+    """
+    Returns active Enquiries assigned to an active TeleCaller whose `next_followup_at`
+    is due now (or within `lead_minutes` from now) and has not been reminded yet.
+    """
+    from enquiries.models import Enquiry
+
+    now = now or timezone.now()
+    cutoff = now + timedelta(minutes=max(lead_minutes, 0))
+
+    qs = (
+        Enquiry.objects.filter(
+            assigned_telecaller__isnull=False,
+            assigned_telecaller__is_active=True,
+            next_followup_at__isnull=False,
+            next_followup_at__lte=cutoff,
+        )
+        .exclude(status__in=[Enquiry.Status.CONVERTED, Enquiry.Status.NOT_INTERESTED])
+        .select_related("assigned_telecaller", "assigned_telecaller__employee_profile")
+        .prefetch_related("interested_courses")
+        .order_by("next_followup_at", "pk")
+    )
+    if not include_already_reminded:
+        qs = qs.filter(followup_reminder_sent=False)
+    return qs
+
+
+def auto_send_enquiry_telecaller_assigned(
+    enquiry,
+    *,
+    sent_by=None,
+    is_reassignment: bool = False,
+    force: bool = False,
+) -> dict | None:
+    """
+    Instant silent auto-send when an Enquiry is newly assigned or reassigned to a TeleCaller.
+    Runs ONLY when WHATSAPP_PROVIDER=meta_cloud_api AND
+    WHATSAPP_AUTO_SEND_ENQUIRY_TELECALLER_UPDATE=True (unless force=True).
+    """
+    from enquiries.models import Enquiry
+
+    if get_provider() != "meta_cloud_api":
+        return None
+    if not force and not getattr(settings, "WHATSAPP_AUTO_SEND_ENQUIRY_TELECALLER_UPDATE", False):
+        return None
+    if not enquiry or not enquiry.assigned_telecaller_id:
+        return None
+    if not enquiry.assigned_telecaller.is_active:
+        return None
+    if enquiry.status in (Enquiry.Status.CONVERTED, Enquiry.Status.NOT_INTERESTED):
+        return None
+    if not normalize_phone(get_user_phone(enquiry.assigned_telecaller)):
+        return None
+
+    note = (
+        "Lead reassigned to you — please follow up and log the call update in MIS."
+        if is_reassignment
+        else "New lead assigned to you — please make the initial call and log the outcome in MIS."
+    )
+    return send_enquiry_telecaller_update_whatsapp(
+        enquiry,
+        telecaller=enquiry.assigned_telecaller,
+        sent_by=sent_by,
+        custom_note=note,
+    )
+
+
+def auto_send_due_enquiry_telecaller_updates(
+    now=None,
+    *,
+    lead_minutes: int = 5,
+    sent_by=None,
+    include_already_reminded: bool = False,
+    force: bool = False,
+) -> dict:
+    """
+    Exact-time background dispatcher for due/overdue enquiry follow-ups.
+    Meant to be triggered every 5–10 minutes during institute hours.
+    """
+    from enquiries.models import Enquiry
+
+    now = now or timezone.now()
+    local_now = timezone.localtime(now)
+    summary = {
+        "sent": 0,
+        "skipped_already_sent": 0,
+        "skipped_no_phone": 0,
+        "failed": 0,
+        "results": [],
+    }
+
+    # Skip Sundays (remove these 2 lines if TeleCallers work on Sundays)
+    if local_now.weekday() == 6:
+        return summary
+
+    if get_provider() != "meta_cloud_api":
+        return summary
+    if not force and not getattr(settings, "WHATSAPP_AUTO_SEND_ENQUIRY_TELECALLER_UPDATE", False):
+        return summary
+
+    enquiries = list(
+        get_due_enquiry_followups_queryset(
+            now,
+            lead_minutes=lead_minutes,
+            include_already_reminded=include_already_reminded,
+        )
+    )
+
+    for enquiry in enquiries:
+        tc = enquiry.assigned_telecaller
+        if not normalize_phone(get_user_phone(tc)):
+            summary["skipped_no_phone"] += 1
+            continue
+
+        # Atomic lock prevents double-send if two cron runs ever overlap
+        if not include_already_reminded:
+            claimed = Enquiry.objects.filter(
+                pk=enquiry.pk,
+                followup_reminder_sent=False,
+            ).update(followup_reminder_sent=True, updated_at=now)
+            if not claimed:
+                summary["skipped_already_sent"] += 1
+                continue
+
+        due_local = timezone.localtime(enquiry.next_followup_at)
+        is_overdue = due_local < local_now - timedelta(minutes=15)
+        note = (
+            f"Overdue follow-up (scheduled for {due_local.strftime('%d %b, %I:%M %p')}) — please call and update MIS."
+            if is_overdue
+            else f"Scheduled follow-up due at {due_local.strftime('%I:%M %p')} — please call and update MIS."
+        )
+
+        res = send_enquiry_telecaller_update_whatsapp(
+            enquiry,
+            telecaller=tc,
+            sent_by=sent_by,
+            custom_note=note,
+        )
+        summary["results"].append({"enquiry_id": enquiry.pk, "telecaller_id": tc.pk, **res})
+
+        if res.get("ok"):
+            if include_already_reminded and not enquiry.followup_reminder_sent:
+                Enquiry.objects.filter(pk=enquiry.pk).update(
+                    followup_reminder_sent=True, updated_at=now
+                )
+            summary["sent"] += 1
+        else:
+            # Release lock on Meta API failure so the next cron tick can retry
+            if not include_already_reminded:
+                Enquiry.objects.filter(pk=enquiry.pk).update(
+                    followup_reminder_sent=False, updated_at=timezone.now()
+                )
+            summary["failed"] += 1
+
+    return summary
 
 def sync_meta_template_statuses():
     """

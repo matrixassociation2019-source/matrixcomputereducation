@@ -80,11 +80,6 @@ class DailyAttendanceMonitorView(RoleRequiredMixin, View):
         )
 
         # Scope to logged-in trainer if not Manager
-        if not is_manager:
-            all_enrolled_qs = all_enrolled_qs.filter(trainer=user)
-            active_expected_qs = active_expected_qs.filter(trainer=user)
-            att_qs = att_qs.filter(student_course__trainer=user)
-
         if not is_full_view:
             all_enrolled_qs = all_enrolled_qs.filter(trainer=user)
             active_expected_qs = active_expected_qs.filter(trainer=user)

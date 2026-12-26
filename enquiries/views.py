@@ -1,7 +1,7 @@
 import csv
 import io
 from datetime import datetime
-
+from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Count, Q
@@ -15,6 +15,7 @@ from django.views.generic import CreateView, DeleteView, DetailView, ListView, U
 from accounts.mixins import ManagerOnlyDeleteMixin, OwnRecordsQuerysetMixin, RoleRequiredMixin
 from accounts.models import RoleChoices, User
 from whatsapp.services import (
+    auto_send_enquiry_telecaller_assigned,
     get_enquiry_whatsapp_log_map,
     get_provider,
     get_user_display_name,
@@ -245,7 +246,17 @@ class EnquiryCreateView(RoleRequiredMixin, CreateView):
         form.instance.created_by = self.request.user
         if self.request.user.is_counsellor and not self.request.user.is_manager:
             form.instance.assigned_counsellor = self.request.user
-        return super().form_valid(form)
+
+        # Save Enquiry + interested_courses M2M first so template gets full course list
+        response = super().form_valid(form)
+
+        if self.object.assigned_telecaller_id:
+            auto_send_enquiry_telecaller_assigned(
+                self.object,
+                sent_by=self.request.user,
+                is_reassignment=False,
+            )
+        return response
 
 
 class EnquiryUpdateView(OwnRecordsQuerysetMixin, UpdateView):
@@ -262,6 +273,32 @@ class EnquiryUpdateView(OwnRecordsQuerysetMixin, UpdateView):
         kwargs = super().get_form_kwargs()
         kwargs["user"] = self.request.user
         return kwargs
+
+    def form_valid(self, form):
+        # Read pre-save values from DB because form.is_valid() already mutated self.object in memory
+        prev = (
+            Enquiry.objects.filter(pk=self.object.pk)
+            .values("assigned_telecaller_id", "next_followup_at")
+            .first()
+            or {}
+        )
+        old_tc_id = prev.get("assigned_telecaller_id")
+        old_next_followup_at = prev.get("next_followup_at")
+
+        # Reset reminder flag if follow-up time was manually rescheduled on the edit form
+        if form.instance.next_followup_at != old_next_followup_at:
+            form.instance.followup_reminder_sent = False
+
+        response = super().form_valid(form)
+
+        new_tc_id = self.object.assigned_telecaller_id
+        if new_tc_id and new_tc_id != old_tc_id:
+            auto_send_enquiry_telecaller_assigned(
+                self.object,
+                sent_by=self.request.user,
+                is_reassignment=bool(old_tc_id),
+            )
+        return response
 
 
 class EnquiryDeleteView(ManagerOnlyDeleteMixin, DeleteView):
@@ -392,14 +429,52 @@ class ManagerBulkReassignView(RoleRequiredMixin, View):
         form = ManagerReassignForm(request.POST)
         if enquiry_ids and form.is_valid():
             updates = {}
+            new_tc = form.cleaned_data.get("assigned_telecaller")
             if form.cleaned_data.get("assigned_counsellor"):
                 updates["assigned_counsellor"] = form.cleaned_data["assigned_counsellor"]
-            if form.cleaned_data.get("assigned_telecaller"):
-                updates["assigned_telecaller"] = form.cleaned_data["assigned_telecaller"]
+            if new_tc:
+                updates["assigned_telecaller"] = new_tc
 
             if updates:
+                # Capture only active enquiries whose TeleCaller actually changed
+                changed_tc_ids = []
+                if new_tc:
+                    changed_tc_ids = list(
+                        Enquiry.objects.filter(pk__in=enquiry_ids)
+                        .exclude(assigned_telecaller_id=new_tc.pk)
+                        .exclude(status__in=[Enquiry.Status.CONVERTED, Enquiry.Status.NOT_INTERESTED])
+                        .values_list("pk", flat=True)
+                    )
+
                 count = Enquiry.objects.filter(pk__in=enquiry_ids).update(**updates)
-                messages.success(request, f"Reassigned {count} enquiries successfully.")
+
+                wa_sent = 0
+                wa_capped = 0
+                if changed_tc_ids:
+                    limit = getattr(settings, "WHATSAPP_BULK_REASSIGN_AUTO_SEND_LIMIT", 15)
+                    to_notify_ids = changed_tc_ids[:limit]
+                    wa_capped = max(len(changed_tc_ids) - limit, 0)
+
+                    reassigned_enquiries = (
+                        Enquiry.objects.filter(pk__in=to_notify_ids)
+                        .select_related("assigned_telecaller", "assigned_telecaller__employee_profile")
+                        .prefetch_related("interested_courses")
+                    )
+                    for enq in reassigned_enquiries:
+                        res = auto_send_enquiry_telecaller_assigned(
+                            enq,
+                            sent_by=request.user,
+                            is_reassignment=True,
+                        )
+                        if res and res.get("ok"):
+                            wa_sent += 1
+
+                msg = f"Reassigned {count} enquiries successfully."
+                if wa_sent:
+                    msg += f" Sent {wa_sent} WhatsApp update(s) to {get_user_display_name(new_tc)}."
+                if wa_capped and wa_sent:
+                    msg += f" ({wa_capped} additional lead(s) skipped to stay within bulk WhatsApp cap of {limit}.)"
+                messages.success(request, msg)
         else:
             messages.error(request, "Select at least one enquiry and a staff member.")
         return redirect("enquiries:enquiry_list")
