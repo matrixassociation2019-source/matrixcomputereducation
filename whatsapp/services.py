@@ -1520,7 +1520,8 @@ def auto_send_due_enquiry_telecaller_updates(
     }
 
     # Skip Sundays (remove these 2 lines if TeleCallers work on Sundays)
-    if local_now.weekday() == 6:
+    # Skip Sundays only for automatic background cron runs
+    if not force and local_now.weekday() == 6:
         return summary
 
     if get_provider() != "meta_cloud_api":

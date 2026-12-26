@@ -17,4 +17,5 @@ urlpatterns = [
     path("institutions/add/", views.InstitutionCreateView.as_view(), name="institution_create"),
     path("institutions/<int:pk>/edit/", views.InstitutionUpdateView.as_view(), name="institution_update"),
     path("telecaller-report/", views.TelecallerReportView.as_view(), name="telecaller_report"),
+    path("bulk-send-due-followups/",views.BulkSendDueFollowUpAlertsView.as_view(),name="bulk_send_due_followups"),
 ]

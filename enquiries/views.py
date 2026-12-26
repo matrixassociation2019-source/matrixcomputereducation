@@ -15,7 +15,9 @@ from django.views.generic import CreateView, DeleteView, DetailView, ListView, U
 from accounts.mixins import ManagerOnlyDeleteMixin, OwnRecordsQuerysetMixin, RoleRequiredMixin
 from accounts.models import RoleChoices, User
 from whatsapp.services import (
+    auto_send_due_enquiry_telecaller_updates,
     auto_send_enquiry_telecaller_assigned,
+    get_due_enquiry_followups_queryset,
     get_enquiry_whatsapp_log_map,
     get_provider,
     get_user_display_name,
@@ -98,6 +100,11 @@ class EnquiryListView(OwnRecordsQuerysetMixin, ListView):
         )
         context["fresh_leads"] = qs.filter(status=Enquiry.Status.NEW)
         context["reassign_form"] = ManagerReassignForm() if user.is_manager else None
+        context["due_followup_alerts_count"] = (
+            get_due_enquiry_followups_queryset(now, lead_minutes=5).count()
+            if user.is_manager
+            else 0
+        )
         return context
 
 
@@ -604,3 +611,40 @@ class TelecallerReportView(RoleRequiredMixin, View):
                 "monthly_stats": monthly_stats,
             },
         )
+
+class BulkSendDueFollowUpAlertsView(RoleRequiredMixin, View):
+    """Manager-only 1-click bulk WhatsApp alert for all due/overdue enquiry follow-ups."""
+    allowed_roles = [RoleChoices.MANAGER]
+
+    def post(self, request):
+        if get_provider() != "meta_cloud_api":
+            messages.warning(
+                request,
+                "Bulk WhatsApp send requires WHATSAPP_PROVIDER=meta_cloud_api. "
+                "Use the individual 'Ask TeleCaller' buttons in free wa_me mode.",
+            )
+            return redirect("enquiries:enquiry_list")
+
+        summary = auto_send_due_enquiry_telecaller_updates(
+            sent_by=request.user,
+            lead_minutes=5,
+            include_already_reminded=False,
+            force=True,
+        )
+
+        if summary["sent"] > 0:
+            messages.success(
+                request,
+                f"Sent {summary['sent']} due follow-up WhatsApp alert(s) to TeleCallers "
+                f"(skipped {summary['skipped_already_sent']} already sent, "
+                f"{summary['skipped_no_phone']} without TeleCaller phone).",
+            )
+        elif summary["failed"] > 0:
+            messages.error(
+                request,
+                f"Failed to send {summary['failed']} alert(s). Check WhatsApp Audit Log.",
+            )
+        else:
+            messages.info(request, "No pending due/overdue follow-up alerts to send right now.")
+
+        return redirect("enquiries:enquiry_list")

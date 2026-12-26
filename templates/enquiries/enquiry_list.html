@@ -6,7 +6,8 @@
 <style>
   .btn-whatsapp { background:#25D366; color:#fff !important; border:1px solid #16a34a; font-weight:600; }
   .btn-whatsapp:hover { background:#16a34a; color:#fff !important; }
-  .btn-whatsapp:disabled, .btn-wa-tc:disabled { opacity:0.65; cursor:wait; }
+  .btn-whatsapp:disabled, .btn-wa-tc:disabled { opacity:0.65; cursor:not-allowed; }
+  .btn-whatsapp.is-loading, .btn-wa-tc.is-loading { cursor:wait !important; }
   .btn-wa-tc { background:#fff; color:#1d4ed8 !important; border:1px solid #2563eb; font-weight:600; }
   .btn-wa-tc:hover { background:#eff6ff; color:#1e40af !important; }
   .wa-cell-stack { display:flex; flex-direction:column; gap:5px; }
@@ -36,8 +37,38 @@
       <a href="{% url 'enquiries:enquiry_create' %}" class="btn btn-primary">+ New Enquiry</a>
       <a href="{% url 'enquiries:institution_list' %}" class="btn btn-outline">Institution</a>
     {% endif %}
+
     {% if request.user.is_manager or request.user.is_counsellor or request.user.is_telecaller %}
       <a href="{% url 'enquiries:telecaller_report' %}" class="btn btn-outline">Call Report</a>
+    {% endif %}
+
+    {% if request.user.is_manager %}
+      {% if wa_provider == "meta_cloud_api" %}
+        <form
+          method="post"
+          action="{% url 'enquiries:bulk_send_due_followups' %}"
+          style="margin:0;"
+          onsubmit="if(!confirm('Send WhatsApp reminders to assigned TeleCallers for {{ due_followup_alerts_count }} due/overdue follow-up(s)?')){return false;} const b=this.querySelector('button'); b.disabled=true; b.classList.add('is-loading'); b.textContent='Sending...';"
+        >
+          {% csrf_token %}
+          <button
+            type="submit"
+            class="btn btn-whatsapp btn-sm"
+            {% if not due_followup_alerts_count %}disabled title="No pending due follow-ups with an assigned TeleCaller"{% endif %}
+          >
+            Bulk Send Due Follow-Ups ({{ due_followup_alerts_count }})
+          </button>
+        </form>
+      {% else %}
+        <button
+      type="button"
+      class="btn btn-outline btn-sm"
+      disabled
+      title="Switch WHATSAPP_PROVIDER=meta_cloud_api to enable 1-click bulk send"
+    >
+      Bulk Send Due Follow-Ups (Cloud API Only)
+    </button>
+      {% endif %}
     {% endif %}
   </div>
 </div>
