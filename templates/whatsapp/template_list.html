@@ -2,13 +2,56 @@
 {% block title %}WhatsApp Template Studio (Manager){% endblock %}
 
 {% block content %}
+<style>
+  .meta-pill {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.4;
+    border: 1px solid transparent;
+  }
+  .meta-approved { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
+  .meta-pending  { background: #fef9c3; color: #854d0e; border-color: #fde047; }
+  .meta-rejected { background: #fee2e2; color: #991b1b; border-color: #fecaca; }
+  .meta-mismatch { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+  .meta-neutral  { background: #f3f4f6; color: #4b5563; border-color: #e5e7eb; }
+  .meta-marketing { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+  .meta-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.74rem;
+    color: #1f2937;
+    background: #f9fafb;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid #e5e7eb;
+    word-break: break-all;
+  }
+  .meta-reason {
+    margin-top: 4px;
+    font-size: 0.74rem;
+    color: #b91c1c;
+    line-height: 1.35;
+  }
+  .meta-synced {
+    margin-top: 3px;
+    font-size: 0.71rem;
+    color: #6b7280;
+  }
+</style>
+
 <div class="page-header">
   <div>
     <h1 class="page-title">WhatsApp Template Studio</h1>
-    <p class="page-subtitle">Manager-only customization of all institute message wording, sender roles, and recipients.</p>
+    <p class="page-subtitle">Manager-only customization of all institute message wording, sender roles, recipients, and Meta Cloud sync status.</p>
   </div>
   <div class="action-bar">
-    <a href="{% url 'whatsapp:hub' %}" class="btn btn-outline">&larr; Audit Log</a>
+    <a href="{% url 'whatsapp:hub' %}" class="btn btn-outline">← Audit Log</a>
+    <form method="post" action="{% url 'whatsapp:sync_meta_templates' %}" style="margin:0;">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-outline">↻ Sync Status from Meta</button>
+    </form>
     <a href="{% url 'whatsapp:template_create' %}" class="btn btn-primary">+ New Custom Template</a>
   </div>
 </div>
@@ -17,11 +60,12 @@
   <table>
     <thead>
       <tr>
-        <th>Template &amp; Event</th>
+        <th>Template & Event</th>
         <th>Allowed Senders</th>
         <th>Default Recipient</th>
         <th>Message Preview</th>
-        <th>Status</th>
+        <th>Meta Cloud</th>
+        <th>MIS Status</th>
         <th>Actions</th>
       </tr>
     </thead>
@@ -43,8 +87,48 @@
             </div>
           </td>
           <td style="font-size:0.84rem;">{{ tpl.get_default_recipient_type_display }}</td>
-          <td style="max-width:340px; font-size:0.81rem; color:#374151; white-space:pre-line;">
-            {{ tpl.body|truncatechars:150 }}
+          <td style="max-width:280px; font-size:0.81rem; color:#374151; white-space:pre-line;">
+            {{ tpl.body|truncatechars:140 }}
+          </td>
+          <td style="min-width:190px;">
+            {% if tpl.meta_template_name %}
+              <div style="margin-bottom:5px;">
+                <span class="meta-code">{{ tpl.meta_template_name }}</span>
+                <span style="font-size:0.72rem; color:#6b7280; margin-left:3px;">({{ tpl.meta_language_code|default:"en" }})</span>
+              </div>
+
+              <div style="display:flex; gap:4px; flex-wrap:wrap; align-items:center;">
+                {% if tpl.meta_status == "APPROVED" %}
+                  <span class="meta-pill meta-approved">Approved</span>
+                {% elif tpl.meta_status == "PENDING" or tpl.meta_status == "IN_APPEAL" %}
+                  <span class="meta-pill meta-pending">In Review</span>
+                {% elif tpl.meta_status == "REJECTED" or tpl.meta_status == "PAUSED" or tpl.meta_status == "DISABLED" %}
+                  <span class="meta-pill meta-rejected">{{ tpl.meta_status|title }}</span>
+                {% elif tpl.meta_status == "LANG_MISMATCH" %}
+                  <span class="meta-pill meta-mismatch">Lang Mismatch</span>
+                {% elif tpl.meta_status == "NOT_FOUND" %}
+                  <span class="meta-pill meta-neutral">Not on Meta</span>
+                {% else %}
+                  <span class="meta-pill meta-neutral">Not Synced</span>
+                {% endif %}
+
+                {% if tpl.meta_category == "MARKETING" %}
+                  <span class="meta-pill meta-marketing" title="Meta reclassified this template as Marketing (higher per-message rate)">Marketing</span>
+                {% elif tpl.meta_category %}
+                  <span class="meta-pill meta-neutral">{{ tpl.meta_category|title }}</span>
+                {% endif %}
+              </div>
+
+              {% if tpl.meta_rejected_reason %}
+                <div class="meta-reason">{{ tpl.meta_rejected_reason }}</div>
+              {% endif %}
+
+              {% if tpl.meta_status_synced_at %}
+                <div class="meta-synced">Synced {{ tpl.meta_status_synced_at|timesince }} ago</div>
+              {% endif %}
+            {% else %}
+              <span class="meta-pill meta-neutral">Free-Form (24h / wa.me)</span>
+            {% endif %}
           </td>
           <td>
             {% if tpl.is_active %}
@@ -63,6 +147,12 @@
                 </button>
               </form>
             </div>
+          </td>
+        </tr>
+      {% empty %}
+        <tr>
+          <td colspan="7" style="text-align:center; padding:24px; color:#6b7280;">
+            No WhatsApp templates configured yet.
           </td>
         </tr>
       {% endfor %}

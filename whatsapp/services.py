@@ -1,5 +1,6 @@
 import json
 import re
+import requests
 from calendar import month_name
 from string import Formatter
 from urllib.error import HTTPError, URLError
@@ -1385,3 +1386,128 @@ def send_enquiry_telecaller_update_whatsapp(
         reference_key=f"enquiry:{enquiry.pk}:TELECALLER",
         template_context=context,
     )
+
+def sync_meta_template_statuses():
+    """
+    Pull live template statuses from Meta Graph API and update local WhatsAppTemplate rows.
+    Returns a summary dict with counts or raises ValueError / RuntimeError on failure.
+    """
+    waba_id = getattr(settings, "WHATSAPP_META_WABA_ID", "").strip()
+    access_token = getattr(settings, "WHATSAPP_META_ACCESS_TOKEN", "").strip()
+    api_version = getattr(settings, "WHATSAPP_META_API_VERSION", "v27.0").strip() or "v27.0"
+
+    if not waba_id:
+        raise ValueError("WHATSAPP_META_WABA_ID is not configured.")
+    if not access_token:
+        raise ValueError("WHATSAPP_META_ACCESS_TOKEN is not configured.")
+
+    url = f"https://graph.facebook.com/{api_version}/{waba_id}/message_templates"
+    params = {
+        "fields": "name,language,category,status,rejected_reason",
+        "limit": 100,
+    }
+    headers = {"Authorization": f"Bearer {access_token}"}
+
+    meta_items = []
+    while url:
+        resp = requests.get(url, headers=headers, params=params, timeout=15)
+        data = resp.json() if resp.content else {}
+        if resp.status_code >= 400:
+            err = data.get("error", {})
+            code = err.get("code", resp.status_code)
+            msg = err.get("message", "Unknown Meta API error")
+            raise RuntimeError(f"Meta API [{code}]: {msg}")
+
+        meta_items.extend(data.get("data", []))
+        url = data.get("paging", {}).get("next")
+        params = None  # `next` URL already includes query params
+
+    # Index by exact (name, language) and also by name alone to detect language mismatches
+    by_exact = {}
+    by_name = {}
+    for item in meta_items:
+        name = (item.get("name") or "").strip()
+        lang = (item.get("language") or "").strip()
+        if not name:
+            continue
+        by_exact[(name, lang)] = item
+        by_name.setdefault(name, []).append(item)
+
+    now = timezone.now()
+    summary = {
+        "total_mapped": 0,
+        "approved": 0,
+        "pending": 0,
+        "rejected": 0,
+        "mismatch": 0,
+        "not_found": 0,
+        "marketing_reclassified": 0,
+    }
+
+    templates = WhatsAppTemplate.objects.all()
+    to_update = []
+
+    for tpl in templates:
+        meta_name = (tpl.meta_template_name or "").strip()
+        if not meta_name:
+            # Free-form / unmapped template (e.g., GENERAL_NOTICE)
+            continue
+
+        summary["total_mapped"] += 1
+        lang_code = (tpl.meta_language_code or "en").strip() or "en"
+        matched = by_exact.get((meta_name, lang_code))
+
+        if matched:
+            status = (matched.get("status") or "").upper()
+            category = (matched.get("category") or "").upper()
+            reason = matched.get("rejected_reason") or ""
+            if reason == "NONE":
+                reason = ""
+
+            tpl.meta_status = status
+            tpl.meta_category = category
+            tpl.meta_rejected_reason = reason[:255]
+            tpl.meta_status_synced_at = now
+
+            if status == "APPROVED":
+                summary["approved"] += 1
+            elif status in ("PENDING", "IN_APPEAL"):
+                summary["pending"] += 1
+            elif status in ("REJECTED", "PAUSED", "DISABLED"):
+                summary["rejected"] += 1
+
+            if category == "MARKETING":
+                summary["marketing_reclassified"] += 1
+
+        elif meta_name in by_name:
+            # Template exists in Meta, but under a different language code (e.g. en_US vs en)
+            available = ", ".join(
+                f"{m.get('language')} ({m.get('status')})" for m in by_name[meta_name]
+            )
+            tpl.meta_status = "LANG_MISMATCH"
+            tpl.meta_category = (by_name[meta_name][0].get("category") or "").upper()
+            tpl.meta_rejected_reason = f"MIS expects '{lang_code}', Meta has: {available}"[:255]
+            tpl.meta_status_synced_at = now
+            summary["mismatch"] += 1
+
+        else:
+            tpl.meta_status = "NOT_FOUND"
+            tpl.meta_category = ""
+            tpl.meta_rejected_reason = "Not found in active Meta WABA"
+            tpl.meta_status_synced_at = now
+            summary["not_found"] += 1
+
+        to_update.append(tpl)
+
+    if to_update:
+        WhatsAppTemplate.objects.bulk_update(
+            to_update,
+            [
+                "meta_status",
+                "meta_category",
+                "meta_rejected_reason",
+                "meta_status_synced_at",
+            ],
+        )
+
+    return summary

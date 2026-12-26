@@ -72,6 +72,25 @@ class WhatsAppTemplate(models.Model):
         blank=True,
         help_text="Ordered variable names for Meta {{1}}, {{2}}... Leave blank to auto-detect order from body.",
     )
+    meta_status = models.CharField(
+        max_length=32,
+        blank=True,
+        default="",
+        help_text="Last synced status from Meta (APPROVED, PENDING, REJECTED, PAUSED, NOT_FOUND, LANG_MISMATCH).",
+    )
+    meta_category = models.CharField(
+        max_length=32,
+        blank=True,
+        default="",
+        help_text="Category assigned by Meta (UTILITY, MARKETING, AUTHENTICATION).",
+    )
+    meta_rejected_reason = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        help_text="Rejection reason or language mismatch note from Meta.",
+    )
+    meta_status_synced_at = models.DateTimeField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
 
     updated_by = models.ForeignKey(

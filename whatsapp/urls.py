@@ -15,4 +15,5 @@ urlpatterns = [
     path("api/send/", views.WhatsAppSendAPIView.as_view(), name="api_send"),
     path("meta-test/", views.WhatsAppMetaTestView.as_view(), name="meta_test"),
     path("webhook/", views.WhatsAppMetaWebhookView.as_view(), name="meta_webhook"),
+    path("templates/sync-meta/",views.SyncMetaTemplatesView.as_view(),name="sync_meta_templates"),
 ]

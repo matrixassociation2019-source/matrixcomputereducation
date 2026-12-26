@@ -5,6 +5,7 @@ import json
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.exceptions import PermissionDenied
 from django.db.models import Q
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -36,6 +37,7 @@ from .services import (
     resolve_context_and_recipients,
     send_meta_test_message,
     user_can_use_template,
+    sync_meta_template_statuses
 )
 
 EXTRA_CONTEXT_KEYS = (
@@ -454,3 +456,27 @@ class WhatsAppSendAPIView(LoginRequiredMixin, View):
         )
         status_code = 200 if result["ok"] else 400
         return JsonResponse(result, status=status_code)
+
+class SyncMetaTemplatesView(LoginRequiredMixin, View):
+    def post(self, request):
+        # Match your existing Manager-only permission check
+        if not (request.user.is_superuser or getattr(request.user, "role", "") == "MANAGER"):
+            raise PermissionDenied("Only Managers can sync Meta templates.")
+
+        try:
+            s = sync_meta_template_statuses()
+            msg = (
+                f"Meta sync complete ({s['total_mapped']} mapped): "
+                f"{s['approved']} Approved, {s['pending']} Pending, "
+                f"{s['rejected']} Rejected/Paused, {s['mismatch']} Language Mismatch, "
+                f"{s['not_found']} Not Found."
+            )
+            if s["marketing_reclassified"]:
+                msg += f" Warning: {s['marketing_reclassified']} template(s) classified as MARKETING."
+                messages.warning(request, msg)
+            else:
+                messages.success(request, msg)
+        except Exception as exc:
+            messages.error(request, f"Meta template sync failed: {exc}")
+
+        return redirect("whatsapp:template_list")
