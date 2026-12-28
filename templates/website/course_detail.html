@@ -1,7 +1,13 @@
 {% extends "website/base_public.html" %}
 {% load static %}
 
-{% block title %}{{ course.title }} | {{ site.institute_name }}{% endblock %}
+{% block title %}
+  {% block meta_description %}{{ course.short_tagline|truncatechars:155 }}{% endblock %}
+  {% block og_title %}{{ course.title }} ({{ course.duration_label }}) | {{ site.institute_name }}{% endblock %}
+  {% block og_description %}{{ course.short_tagline|truncatechars:155 }}{% endblock %}
+  {% block twitter_title %}{{ course.title }} | {{ site.institute_name }}{% endblock %}
+  {% block twitter_description %}{{ course.short_tagline|truncatechars:155 }}{% endblock %}
+{% endblock %}
 
 {% block extra_css %}
   <link rel="stylesheet" href="{% static 'website/css/home.css' %}">

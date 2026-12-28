@@ -1,3 +1,5 @@
+import re
+from urllib.parse import quote
 from django.conf import settings
 from django.db import models
 from django.core.validators import FileExtensionValidator
@@ -143,6 +145,39 @@ class SiteSettings(models.Model):
         ),
     )
 
+    # SEO, WhatsApp Link Preview & Floating Widgets (Editable from Admin)
+    seo_meta_description = models.CharField(
+        max_length=160,
+        default=(
+            "Matrix Computer Education — Practical hands-on training in Python, Web Development, "
+            "Data Analytics, SQL, Graphics Design, and Tally with 1-on-1 lab guidance."
+        ),
+        help_text="Default Google search & WhatsApp link preview description (max 160 chars).",
+    )
+    seo_keywords = models.CharField(
+        max_length=255,
+        blank=True,
+        default=(
+            "Matrix Computer Education, computer classes, Python course, web development, "
+            "SQL, data analytics, graphics design, Tally, Dahisar East Mumbai"
+        ),
+    )
+    og_image_url = models.URLField(
+        blank=True,
+        default="",
+        help_text="Optional 1200x630 banner URL (Cloudinary) shown when your link is shared on WhatsApp/LinkedIn. Defaults to Matrix logo.",
+    )
+    whatsapp_prefill_text = models.CharField(
+        max_length=180,
+        blank=True,
+        default="Hi Matrix Computer Education! I would like to know more about your courses and batch timings.",
+        help_text="Pre-filled message when visitors tap the floating WhatsApp chat button.",
+    )
+    show_floating_whatsapp = models.BooleanField(
+        default=True,
+        help_text="Show the floating WhatsApp chat button & mobile quick-action bar on public pages.",
+    )
+
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -169,6 +204,29 @@ class SiteSettings(models.Model):
             (self.stat_4_value, self.stat_4_label),
         ]
         return [{"value": v, "label": l} for v, l in items if v and l]
+
+    @property
+    def contact_phone_display(self) -> str:
+        return (self.phone_primary or self.phone_secondary or "").strip()
+
+    @property
+    def contact_phone_href(self) -> str:
+        raw = self.contact_phone_display
+        if not raw:
+            return ""
+        cleaned = re.sub(r"[^\d+]", "", raw)
+        return f"tel:{cleaned}" if cleaned else ""
+
+    @property
+    def whatsapp_chat_url(self) -> str:
+        digits = re.sub(r"\D", "", self.whatsapp_number or "")
+        if not digits:
+            return ""
+        if len(digits) == 10:
+            digits = f"91{digits}"
+        base_url = f"https://wa.me/{digits}"
+        prefill = (self.whatsapp_prefill_text or "").strip()
+        return f"{base_url}?text={quote(prefill)}" if prefill else base_url
 
 
 class PublicCourseCategory(models.Model):

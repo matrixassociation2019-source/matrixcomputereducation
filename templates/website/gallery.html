@@ -1,7 +1,10 @@
 {% extends "website/base_public.html" %}
 {% load static %}
 
-{% block title %}Campus, Lab & Seminar Gallery | {{ site.institute_name }}{% endblock %}
+{% block title %}
+  {% block meta_description %}Photos from practical computer labs, student project demos, and school & college tech seminars at {{ site.institute_name }}.{% endblock %}
+  {% block og_title %}Campus, Labs & Seminars Gallery | {{ site.institute_name }}{% endblock %}
+{% endblock %}
 
 {% block extra_css %}
   <link rel="stylesheet" href="{% static 'website/css/home.css' %}">

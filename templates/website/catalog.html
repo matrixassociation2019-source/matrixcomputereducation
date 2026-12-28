@@ -2,7 +2,8 @@
 {% load static %}
 
 {% block title %}
-  {% if active_category %}{{ active_category.name }} Courses{% else %}Computer & Tech Courses{% endif %} | {{ site.institute_name }}
+  {% block meta_description %}{% if active_category %}{{ active_category.short_description|default:site.seo_meta_description }}{% else %}Explore career-focused computer and tech courses by track at {{ site.institute_name }}.{% endif %}{% endblock %}
+  {% block og_title %}{% if active_category %}{{ active_category.name }} Courses{% else %}Computer & Tech Courses{% endif %} | {{ site.institute_name }}{% endblock %}
 {% endblock %}
 
 {% block extra_css %}

@@ -1,7 +1,10 @@
 {% extends "website/base_public.html" %}
 {% load static %}
 
-{% block title %}Student Stories & Reviews | {{ site.institute_name }}{% endblock %}
+{% block title %}
+  {% block meta_description %}Read verified student stories, project outcomes, and reviews from learners at {{ site.institute_name }}.{% endblock %}
+  {% block og_title %}Student Stories & Reviews | {{ site.institute_name }}{% endblock %}
+{% endblock %}
 
 {% block extra_css %}
   <link rel="stylesheet" href="{% static 'website/css/home.css' %}">

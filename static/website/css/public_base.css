@@ -252,3 +252,19 @@ img {
     grid-template-columns: 1fr;
   }
 }
+
+.nav-links a.is-current {
+  color: var(--brand-red);
+  position: relative;
+}
+
+.nav-links a.is-current::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -6px;
+  height: 2.5px;
+  background: var(--brand-red);
+  border-radius: 2px;
+}

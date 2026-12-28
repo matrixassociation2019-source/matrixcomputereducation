@@ -14,4 +14,6 @@ urlpatterns = [
     path("enquiry/submit/", views.PublicEnquirySubmitView.as_view(), name="enquiry_submit"),
     path("syllabus/unlock/", views.SyllabusUnlockView.as_view(), name="syllabus_unlock"),
     path("syllabus/download/<str:token>/", views.SyllabusDownloadView.as_view(), name="syllabus_download"),
+    path("robots.txt", views.RobotsTxtView.as_view(), name="robots_txt"),
+    path("sitemap.xml", views.SitemapXmlView.as_view(), name="sitemap_xml"),
 ]

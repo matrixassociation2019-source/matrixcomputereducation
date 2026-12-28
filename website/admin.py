@@ -75,6 +75,18 @@ class SiteSettingsAdmin(admin.ModelAdmin):
                 )
             },
         ),
+        (
+            "SEO, Link Preview & Floating Widgets",
+            {
+                "fields": (
+                    "seo_meta_description",
+                    "seo_keywords",
+                    "og_image_url",
+                    "show_floating_whatsapp",
+                    "whatsapp_prefill_text",
+                )
+            },
+        ),
     )
 
     def has_add_permission(self, request):

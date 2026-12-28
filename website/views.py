@@ -1,7 +1,8 @@
 from django.core.cache import cache
 from django.core.signing import BadSignature, SignatureExpired, TimestampSigner
 from django.db.models import Avg, Count, Prefetch, Q
-from django.http import FileResponse, Http404, JsonResponse
+from django.http import FileResponse, Http404,HttpResponse, JsonResponse
+from django.utils.html import escape
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -476,3 +477,82 @@ class AboutView(View):
                 "teaching_pillars": teaching_pillars,
             },
         )
+
+class RobotsTxtView(View):
+    """Serves /robots.txt allowing public pages and blocking all internal MIS routes."""
+
+    def get(self, request):
+        sitemap_url = request.build_absolute_uri(reverse("website:sitemap_xml"))
+        lines = [
+            "User-agent: *",
+            "Allow: /",
+            "Disallow: /admin/",
+            "Disallow: /accounts/",
+            "Disallow: /dashboard/",
+            "Disallow: /centers/",
+            "Disallow: /courses/",
+            "Disallow: /enquiries/",
+            "Disallow: /students/",
+            "Disallow: /attendance/",
+            "Disallow: /exams/",
+            "Disallow: /certificates/",
+            "Disallow: /reports/",
+            "Disallow: /employees/",
+            "Disallow: /whatsapp/",
+            "Disallow: /enquiry/",
+            "Disallow: /syllabus/",
+            "",
+            f"Sitemap: {sitemap_url}",
+        ]
+        return HttpResponse("\n".join(lines), content_type="text/plain; charset=utf-8")
+
+
+class SitemapXmlView(View):
+    """Dynamically generates /sitemap.xml for all public pages and published courses."""
+
+    def get(self, request):
+        site_settings = SiteSettings.get_solo()
+        default_lastmod = site_settings.updated_at.strftime("%Y-%m-%d")
+
+        static_entries = [
+            (reverse("website:home"), default_lastmod, "weekly", "1.0"),
+            (reverse("website:catalog"), default_lastmod, "weekly", "0.9"),
+            (reverse("website:about"), default_lastmod, "monthly", "0.8"),
+            (reverse("website:stories"), default_lastmod, "weekly", "0.8"),
+            (reverse("website:gallery"), default_lastmod, "weekly", "0.7"),
+        ]
+
+        url_blocks = []
+        for path, lastmod, freq, priority in static_entries:
+            loc = escape(request.build_absolute_uri(path))
+            url_blocks.append(
+                f"  <url>\n"
+                f"    <loc>{loc}</loc>\n"
+                f"    <lastmod>{lastmod}</lastmod>\n"
+                f"    <changefreq>{freq}</changefreq>\n"
+                f"    <priority>{priority}</priority>\n"
+                f"  </url>"
+            )
+
+        published_courses = PublicCourse.objects.filter(is_published=True).only(
+            "slug", "updated_at"
+        )
+        for course in published_courses:
+            loc = escape(request.build_absolute_uri(course.get_absolute_url()))
+            lastmod = course.updated_at.strftime("%Y-%m-%d")
+            url_blocks.append(
+                f"  <url>\n"
+                f"    <loc>{loc}</loc>\n"
+                f"    <lastmod>{lastmod}</lastmod>\n"
+                f"    <changefreq>weekly</changefreq>\n"
+                f"    <priority>0.85</priority>\n"
+                f"  </url>"
+            )
+
+        xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+            + "\n".join(url_blocks)
+            + "\n</urlset>\n"
+        )
+        return HttpResponse(xml, content_type="application/xml; charset=utf-8")
