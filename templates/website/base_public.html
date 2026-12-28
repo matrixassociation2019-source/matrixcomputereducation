@@ -115,7 +115,7 @@
             {% if site.email %}
               <li><strong>Email:</strong> <a href="mailto:{{ site.email }}">{{ site.email }}</a></li>
             {% endif %}
-            <li><strong>Address:</strong> {{ site.address }}</li>
+            <li><strong>Addresses:</strong><br>{{ site.address|linebreaksbr }}</li>
             <li><strong>Timings:</strong> {{ site.timings }}</li>
             {% if site.google_maps_url %}
               <li>
