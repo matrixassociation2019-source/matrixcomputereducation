@@ -58,8 +58,6 @@
       <div class="nav-actions">
         {% if request.user.is_authenticated %}
           <a href="{% url 'dashboard' %}" class="pub-btn pub-btn-outline">MIS Dashboard</a>
-        {% else %}
-          <a href="{% url 'accounts:login' %}" class="pub-btn pub-btn-outline">Staff Login</a>
         {% endif %}
         <a href="#enquiry" class="pub-btn pub-btn-primary">{{ site.hero_cta_text }}</a>
       </div>
