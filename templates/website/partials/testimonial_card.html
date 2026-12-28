@@ -1,0 +1,39 @@
+<article class="testimonial-card js-story-card" data-course="{{ story.display_course }}">
+  <div>
+    <div class="testimonial-top-row">
+      <div class="star-row" aria-label="{{ story.rating }} out of 5 stars">
+        {% for filled in story.stars_pattern %}
+          <span class="{% if filled %}star-filled{% else %}star-empty{% endif %}">★</span>
+        {% endfor %}
+      </div>
+      <span class="quote-mark" aria-hidden="true">“</span>
+    </div>
+
+    {% if story.achievement_badge %}
+      <span class="achievement-pill">{{ story.achievement_badge }}</span>
+    {% endif %}
+
+    <p class="testimonial-quote is-clamped">{{ story.quote }}</p>
+    <button type="button" class="quote-toggle-btn js-quote-toggle" aria-expanded="false">
+      Read more
+    </button>
+  </div>
+
+  <div class="testimonial-author">
+    {% if story.avatar_src %}
+      <img
+        src="{{ story.avatar_src }}"
+        alt="{{ story.student_name }}"
+        class="author-avatar"
+        loading="lazy"
+      >
+    {% else %}
+      <div class="author-initials" aria-hidden="true">{{ story.initials }}</div>
+    {% endif %}
+
+    <div>
+      <div class="author-name">{{ story.student_name }}</div>
+      <div class="author-course">{{ story.display_course }}</div>
+    </div>
+  </div>
+</article>

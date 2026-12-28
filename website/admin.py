@@ -1,6 +1,12 @@
 from django.contrib import admin
 from django.db.models import Count, Q
-from .models import PublicCourse, PublicCourseCategory, PublicCourseModule, SiteSettings
+from .models import (
+    PublicCourse,
+    PublicCourseCategory,
+    PublicCourseModule,
+    SiteSettings,
+    StudentTestimonial,
+)
 
 @admin.register(SiteSettings)
 class SiteSettingsAdmin(admin.ModelAdmin):
@@ -152,3 +158,43 @@ class PublicCourseAdmin(admin.ModelAdmin):
     @admin.display(boolean=True, description="Syllabus PDF")
     def has_syllabus_pdf(self, obj):
         return obj.has_syllabus_pdf
+
+@admin.register(StudentTestimonial)
+class StudentTestimonialAdmin(admin.ModelAdmin):
+    list_display = (
+        "student_name",
+        "display_course",
+        "achievement_badge",
+        "rating",
+        "is_published",
+        "is_featured_on_home",
+        "display_order",
+    )
+    list_filter = ("is_published", "is_featured_on_home", "rating", "course")
+    list_editable = ("is_published", "is_featured_on_home", "display_order")
+    search_fields = ("student_name", "course_label", "achievement_badge", "quote")
+    fieldsets = (
+        (
+            "Student & Review",
+            {
+                "fields": (
+                    ("student_name", "rating"),
+                    ("course", "course_label"),
+                    "achievement_badge",
+                    "quote",
+                )
+            },
+        ),
+        (
+            "Student Photo (Optional — Initials Avatar Shown If Blank)",
+            {
+                "fields": ("photo_url", "photo"),
+            },
+        ),
+        (
+            "Website Visibility",
+            {
+                "fields": (("is_published", "is_featured_on_home", "display_order"),),
+            },
+        ),
+    )

@@ -3,6 +3,7 @@
 
 {% block extra_css %}
   <link rel="stylesheet" href="{% static 'website/css/home.css' %}">
+  <link rel="stylesheet" href="{% static 'website/css/testimonials.css' %}">
 {% endblock %}
 
 {% block content %}
@@ -88,7 +89,30 @@
   </div>
 </section>
 
-<!-- 4. Public Enquiry Form (Saves to MIS + Auto Manager WhatsApp) -->
+<!-- 4. Student Testimonials & Success Stories (Max 3 Featured) -->
+{% if featured_testimonials %}
+<section class="section-band" id="stories">
+  <div class="container">
+    <div class="section-header-row">
+      <div>
+        <h2 class="section-heading">Student Stories & Reviews</h2>
+        <p class="section-sub">Real feedback from learners building their tech careers with us.</p>
+      </div>
+      <a href="{% url 'website:stories' %}" class="pub-btn pub-btn-outline">
+        All Stories ({{ total_testimonials_count }}) →
+      </a>
+    </div>
+
+    <div class="testimonials-grid">
+      {% for story in featured_testimonials %}
+        {% include "website/partials/testimonial_card.html" with story=story %}
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<!-- 5. Public Enquiry Form (Saves to MIS + Auto Manager WhatsApp) -->
 <section class="section-band section-band-alt" id="enquiry">
   <div class="container enquiry-layout">
     <div>
@@ -150,4 +174,5 @@
 
 {% block extra_js %}
   <script src="{% static 'website/js/website_leads.js' %}" defer></script>
+  <script src="{% static 'website/js/testimonials.js' %}" defer></script>
 {% endblock %}

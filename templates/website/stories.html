@@ -1,0 +1,81 @@
+{% extends "website/base_public.html" %}
+{% load static %}
+
+{% block title %}Student Stories & Reviews | {{ site.institute_name }}{% endblock %}
+
+{% block extra_css %}
+  <link rel="stylesheet" href="{% static 'website/css/home.css' %}">
+  <link rel="stylesheet" href="{% static 'website/css/testimonials.css' %}">
+{% endblock %}
+
+{% block content %}
+<section class="stories-hero">
+  <div class="container stories-hero-row">
+    <div>
+      <span class="hero-badge">Student Outcomes</span>
+      <h1 class="section-heading">Student Stories & Reviews</h1>
+      <p class="section-sub">
+        Hear directly from learners who completed practical projects and career courses at {{ site.institute_name }}.
+      </p>
+    </div>
+
+    {% if total_reviews > 0 %}
+      <div class="rating-summary-box">
+        <div class="rating-big-score">{{ avg_rating }}</div>
+        <div class="rating-summary-meta">
+          <div class="star-row" aria-label="Average rating {{ avg_rating }} out of 5">
+            <span class="star-filled">★★★★★</span>
+          </div>
+          <div>Based on <strong>{{ total_reviews }}</strong> student review{{ total_reviews|pluralize }}</div>
+        </div>
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="section-band">
+  <div class="container">
+    {% if course_filters %}
+      <div class="category-pills">
+        <button type="button" class="cat-pill is-active js-story-filter" data-course-filter="all">
+          All Stories ({{ total_reviews }})
+        </button>
+        {% for cname in course_filters %}
+          <button type="button" class="cat-pill js-story-filter" data-course-filter="{{ cname }}">
+            {{ cname }}
+          </button>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% if testimonials %}
+      <div class="testimonials-grid">
+        {% for story in testimonials %}
+          {% include "website/partials/testimonial_card.html" with story=story %}
+        {% endfor %}
+      </div>
+      <div id="stories-filter-empty" class="empty-state-box" hidden>
+        No student stories found for this course filter.
+      </div>
+    {% else %}
+      <div class="empty-state-box">
+        Add student reviews under <strong>Admin → Website → Student Testimonials</strong> to showcase them here.
+      </div>
+    {% endif %}
+
+    <div class="stories-cta-box">
+      <div>
+        <h2 class="stories-cta-title">Ready to write your own success story?</h2>
+        <p class="stories-cta-sub">Book a free demo & career counselling session at {{ site.institute_name }}.</p>
+      </div>
+      <a href="{% url 'website:home' %}#enquiry" class="pub-btn pub-btn-primary">
+        {{ site.hero_cta_text }}
+      </a>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+  <script src="{% static 'website/js/testimonials.js' %}" defer></script>
+{% endblock %}

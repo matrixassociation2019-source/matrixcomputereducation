@@ -1,6 +1,6 @@
 from django.core.cache import cache
 from django.core.signing import BadSignature, SignatureExpired, TimestampSigner
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Avg, Count, Prefetch, Q
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -11,7 +11,7 @@ from enquiries.models import Enquiry, OnlinePlatform
 from whatsapp.services import send_website_enquiry_manager_alert
 
 from .forms import PublicEnquiryForm, QuickSyllabusUnlockForm
-from .models import PublicCourse, PublicCourseCategory, SiteSettings
+from .models import PublicCourse, PublicCourseCategory, SiteSettings, StudentTestimonial
 
 _SYLLABUS_SIGNER = TimestampSigner(salt="matrix-syllabus-pdf-v1")
 
@@ -109,6 +109,12 @@ def _save_public_enquiry(
 
     return enquiry, created
 
+def _published_testimonials_qs():
+    return (
+        StudentTestimonial.objects.filter(is_published=True)
+        .select_related("course")
+        .order_by("display_order", "-created_at")
+    )
 
 class HomeView(View):
     template_name = "website/home.html"
@@ -124,12 +130,22 @@ class HomeView(View):
             extras = list(published_qs.exclude(pk__in=featured_ids)[: 3 - len(featured)])
             featured.extend(extras)
 
+        # Strictly 3 Testimonials on the homepage
+        testimonials_qs = _published_testimonials_qs()
+        featured_testimonials = list(testimonials_qs.filter(is_featured_on_home=True)[:3])
+        if len(featured_testimonials) < 3:
+            used_ids = [t.pk for t in featured_testimonials]
+            extras = list(testimonials_qs.exclude(pk__in=used_ids)[: 3 - len(featured_testimonials)])
+            featured_testimonials.extend(extras)
+
         return render(
             request,
             self.template_name,
             {
                 "site": site_settings,
                 "featured_courses": featured,
+                "featured_testimonials": featured_testimonials,
+                "total_testimonials_count": testimonials_qs.count(),
                 "categories": list(_active_categories_qs()),
                 "enquiry_form": PublicEnquiryForm(),
                 "syllabus_form": QuickSyllabusUnlockForm(),
@@ -292,3 +308,30 @@ class SyllabusDownloadView(View):
             return redirect(public_course.syllabus_pdf_url)
 
         raise Http404("Syllabus PDF is not uploaded for this course yet.")
+
+class StudentStoriesView(View):
+    """Dedicated public Student Testimonials & Success Stories page."""
+    template_name = "website/stories.html"
+
+    def get(self, request):
+        site_settings = SiteSettings.get_solo()
+        all_qs = _published_testimonials_qs()
+
+        stats = all_qs.aggregate(avg_rating=Avg("rating"), total=Count("id"))
+        avg_rating = round(stats["avg_rating"] or 0, 1)
+
+        # Build unique course filter labels from published stories
+        testimonials = list(all_qs)
+        course_filters = sorted({t.display_course for t in testimonials})
+
+        return render(
+            request,
+            self.template_name,
+            {
+                "site": site_settings,
+                "testimonials": testimonials,
+                "course_filters": course_filters,
+                "avg_rating": avg_rating,
+                "total_reviews": stats["total"] or 0,
+            },
+        )

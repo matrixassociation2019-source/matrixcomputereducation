@@ -283,3 +283,91 @@ class PublicCourseModule(models.Model):
 
     def __str__(self):
         return f"Module {self.order}: {self.title}"
+
+class StudentTestimonial(models.Model):
+    """
+    Public student reviews and success stories managed by the Website Content Manager.
+    Homepage displays up to 3 featured stories; /stories/ shows all published stories.
+    """
+    RATING_CHOICES = [(i, f"{i} Star{'s' if i > 1 else ''}") for i in range(1, 6)]
+
+    student_name = models.CharField(max_length=120)
+    course = models.ForeignKey(
+        PublicCourse,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="testimonials",
+        help_text="Optional: link to a published Public Course.",
+    )
+    course_label = models.CharField(
+        max_length=120,
+        blank=True,
+        help_text="Custom course label if not linked above (e.g., Python & Django, Web Development).",
+    )
+    achievement_badge = models.CharField(
+        max_length=90,
+        blank=True,
+        help_text="Optional highlight pill (e.g., Placed as Junior Dev, Built 3 Live Projects, Freelance Designer).",
+    )
+    quote = models.TextField(
+        help_text="Student or parent review text.",
+    )
+    rating = models.PositiveSmallIntegerField(choices=RATING_CHOICES, default=5)
+
+    # Optional student photo (Cloudinary URL recommended on Render; initials avatar used if blank)
+    photo = models.FileField(
+        upload_to="website/testimonials/",
+        blank=True,
+        null=True,
+        validators=[FileExtensionValidator(allowed_extensions=["jpg", "jpeg", "png", "webp"])],
+        help_text="Optional local student photo (JPG/PNG/WebP).",
+    )
+    photo_url = models.URLField(
+        blank=True,
+        default="",
+        help_text="Optional external photo URL (e.g., Cloudinary — persists across Render redeploys).",
+    )
+
+    is_published = models.BooleanField(default=True)
+    is_featured_on_home = models.BooleanField(
+        default=False,
+        help_text="Feature on homepage (maximum 3 testimonials shown on homepage).",
+    )
+    display_order = models.PositiveSmallIntegerField(default=10)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["display_order", "-created_at"]
+        verbose_name = "Student Testimonial"
+        verbose_name_plural = "Student Testimonials"
+
+    def __str__(self):
+        return f"{self.student_name} ({self.rating}★)"
+
+    @property
+    def display_course(self) -> str:
+        if self.course_label.strip():
+            return self.course_label.strip()
+        if self.course_id:
+            return self.course.title
+        return "Computer & IT Program"
+
+    @property
+    def avatar_src(self) -> str:
+        if self.photo_url:
+            return self.photo_url
+        if self.photo:
+            return self.photo.url
+        return ""
+
+    @property
+    def initials(self) -> str:
+        parts = [p[0].upper() for p in (self.student_name or "").split() if p]
+        return "".join(parts[:2]) or "ST"
+
+    @property
+    def stars_pattern(self) -> list[bool]:
+        """Returns a 5-item list of booleans for clean template rendering."""
+        return [i < self.rating for i in range(5)]
