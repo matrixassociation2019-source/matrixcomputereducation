@@ -7,6 +7,7 @@ app_name = "website"
 urlpatterns = [
     path("", views.HomeView.as_view(), name="home"),
     path("programs/", views.ProgramCatalogView.as_view(), name="catalog"),
+    path("programs/<slug:slug>/", views.ProgramDetailView.as_view(), name="course_detail"),
     path("stories/", views.StudentStoriesView.as_view(), name="stories"),
     path("gallery/", views.GalleryView.as_view(), name="gallery"),
     path("enquiry/submit/", views.PublicEnquirySubmitView.as_view(), name="enquiry_submit"),

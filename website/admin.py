@@ -4,6 +4,7 @@ from .models import (
     GalleryItem,
     PublicCourse,
     PublicCourseCategory,
+    PublicCourseFAQ,
     PublicCourseModule,
     SiteSettings,
     StudentTestimonial,
@@ -95,6 +96,10 @@ class PublicCourseModuleInline(admin.TabularInline):
     max_num = 10
     fields = ("order", "title", "topics_preview")
 
+class PublicCourseFAQInline(admin.TabularInline):
+    model = PublicCourseFAQ
+    extra = 2
+    fields = ("order", "question", "answer")
 
 @admin.register(PublicCourse)
 class PublicCourseAdmin(admin.ModelAdmin):
@@ -112,7 +117,7 @@ class PublicCourseAdmin(admin.ModelAdmin):
     search_fields = ("title", "code", "short_tagline", "categories__name")
     prepopulated_fields = {"slug": ("title",)}
     filter_horizontal = ("categories",)
-    inlines = [PublicCourseModuleInline]
+    inlines = [PublicCourseModuleInline, PublicCourseFAQInline]
     fieldsets = (
         (
             "Course Info (Public View)",
@@ -123,6 +128,17 @@ class PublicCourseAdmin(admin.ModelAdmin):
                     "categories",
                     "short_tagline",
                     ("duration_label", "level_badge"),
+                )
+            },
+        ),
+        (
+            "Course Detail Page Content",
+            {
+                "fields": (
+                    "overview",
+                    "tools_covered",
+                    "who_should_join",
+                    "career_outcomes",
                 )
             },
         ),

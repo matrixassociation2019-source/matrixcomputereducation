@@ -2,6 +2,7 @@ from django.conf import settings
 from django.db import models
 from django.core.validators import FileExtensionValidator
 from django.core.exceptions import ValidationError
+from django.urls import reverse
 from django.utils.text import slugify
 from courses.models import Course
 from accounts.models import RoleChoices
@@ -198,6 +199,29 @@ class PublicCourse(models.Model):
         default="Beginner to Job-Ready",
         blank=True,
     )
+    learning_mode = models.CharField(
+        max_length=80,
+        default="Offline Classroom + Practical Lab",
+        blank=True,
+        help_text="Displayed in the course detail highlights card.",
+    )
+    overview = models.TextField(
+        blank=True,
+        help_text="Detailed course overview shown on /programs/<slug>/ (falls back to Short Tagline if blank).",
+    )
+    tools_covered = models.CharField(
+        max_length=300,
+        blank=True,
+        help_text="Comma-separated tools/tech badges (e.g., Python, Django, SQL, Git, VS Code).",
+    )
+    who_should_join = models.TextField(
+        blank=True,
+        help_text="Enter one audience point per line (e.g., BSc IT / CS students, Beginners switching to tech).",
+    )
+    career_outcomes = models.TextField(
+        blank=True,
+        help_text="Enter one outcome or job role per line (e.g., Junior Backend Developer, Freelance Web Developer).",
+    )
 
     # Visibility & Homepage Curation
     is_published = models.BooleanField(
@@ -260,6 +284,29 @@ class PublicCourse(models.Model):
     def preview_modules(self):
         """Strictly returns at most 3 modules for public preview."""
         return list(self.modules.all()[:3])
+
+    def get_absolute_url(self):
+        return reverse("website:course_detail", kwargs={"slug": self.slug})
+
+    @property
+    def tools_list(self) -> list[str]:
+        return [t.strip() for t in (self.tools_covered or "").split(",") if t.strip()]
+
+    @property
+    def who_should_join_list(self) -> list[str]:
+        return [
+            line.strip("•-* \t")
+            for line in (self.who_should_join or "").splitlines()
+            if line.strip()
+        ]
+
+    @property
+    def career_outcomes_list(self) -> list[str]:
+        return [
+            line.strip("•-* \t")
+            for line in (self.career_outcomes or "").splitlines()
+            if line.strip()
+        ]
 
 
 class PublicCourseModule(models.Model):
@@ -446,3 +493,22 @@ class GalleryItem(models.Model):
         if self.image:
             return self.image.url
         return ""
+
+class PublicCourseFAQ(models.Model):
+    """Course-specific FAQs rendered as an accordion on /programs/<slug>/."""
+    course = models.ForeignKey(
+        PublicCourse,
+        on_delete=models.CASCADE,
+        related_name="faqs",
+    )
+    order = models.PositiveSmallIntegerField(default=1)
+    question = models.CharField(max_length=220)
+    answer = models.TextField()
+
+    class Meta:
+        ordering = ["order", "pk"]
+        verbose_name = "Course FAQ"
+        verbose_name_plural = "Course FAQs"
+
+    def __str__(self):
+        return f"{self.course.title} — {self.question[:60]}"

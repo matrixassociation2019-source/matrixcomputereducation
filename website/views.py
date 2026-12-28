@@ -386,3 +386,47 @@ class GalleryView(View):
                 "total_photos": len(items),
             },
         )
+
+class ProgramDetailView(View):
+    """
+    Dedicated public Course Detail Page (/programs/<slug>/).
+    Shows overview, tools, audience, outcomes, strictly 3 syllabus modules,
+    course FAQs, course-linked student reviews, related courses, and pre-selected enquiry form.
+    """
+    template_name = "website/course_detail.html"
+
+    def get(self, request, slug):
+        site_settings = SiteSettings.get_solo()
+        course = get_object_or_404(
+            _published_courses_qs().prefetch_related("faqs"),
+            slug=slug,
+        )
+
+        # Published reviews specifically linked to this course
+        course_testimonials = list(
+            _published_testimonials_qs().filter(course=course)[:3]
+        )
+
+        # Up to 3 related courses sharing at least one active category
+        category_ids = [c.pk for c in course.categories.all()]
+        related_courses = []
+        if category_ids:
+            related_courses = list(
+                _published_courses_qs()
+                .filter(categories__id__in=category_ids)
+                .exclude(pk=course.pk)
+                .distinct()[:3]
+            )
+
+        return render(
+            request,
+            self.template_name,
+            {
+                "site": site_settings,
+                "course": course,
+                "course_testimonials": course_testimonials,
+                "related_courses": related_courses,
+                "enquiry_form": PublicEnquiryForm(initial={"course": course}),
+                "syllabus_form": QuickSyllabusUnlockForm(),
+            },
+        )

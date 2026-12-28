@@ -1,0 +1,334 @@
+{% extends "website/base_public.html" %}
+{% load static %}
+
+{% block title %}{{ course.title }} | {{ site.institute_name }}{% endblock %}
+
+{% block extra_css %}
+  <link rel="stylesheet" href="{% static 'website/css/home.css' %}">
+  <link rel="stylesheet" href="{% static 'website/css/testimonials.css' %}">
+  <link rel="stylesheet" href="{% static 'website/css/course_detail.css' %}">
+{% endblock %}
+
+{% block content %}
+<!-- 1. Course Hero Banner -->
+<section class="detail-hero">
+  <div class="container">
+    <nav class="breadcrumb-nav" aria-label="Breadcrumb">
+      <a href="{% url 'website:home' %}">Home</a>
+      <span class="breadcrumb-sep">/</span>
+      <a href="{% url 'website:catalog' %}">Courses</a>
+      <span class="breadcrumb-sep">/</span>
+      <span class="breadcrumb-current">{{ course.title }}</span>
+    </nav>
+
+    <div class="course-cat-badges">
+      {% for cat in course.categories.all %}
+        <a href="{% url 'website:catalog' %}?category={{ cat.slug }}" class="course-cat-badge">
+          {{ cat.name }}
+        </a>
+      {% endfor %}
+    </div>
+
+    <h1 class="detail-hero-title">{{ course.title }}</h1>
+    <p class="detail-hero-tagline">{{ course.short_tagline }}</p>
+
+    <div class="detail-meta-strip">
+      <span class="detail-meta-pill">Duration: <strong>{{ course.duration_label }}</strong></span>
+      {% if course.level_badge %}
+        <span class="detail-meta-pill">Level: <strong>{{ course.level_badge }}</strong></span>
+      {% endif %}
+      {% if course.learning_mode %}
+        <span class="detail-meta-pill">Mode: <strong>{{ course.learning_mode }}</strong></span>
+      {% endif %}
+    </div>
+
+    <div class="hero-cta-row">
+      <button
+        type="button"
+        class="pub-btn pub-btn-primary js-open-syllabus-modal"
+        data-course-id="{{ course.pk }}"
+        data-course-name="{{ course.title }}"
+      >
+        Get Full Syllabus PDF
+      </button>
+      <a href="#course-enquiry" class="pub-btn pub-btn-dark">Book Free Counselling</a>
+    </div>
+  </div>
+</section>
+
+<!-- 2. Main Details + Sticky Action Sidebar -->
+<section class="detail-body-section">
+  <div class="container detail-layout">
+    <div class="detail-main">
+      <!-- Overview -->
+      <div class="detail-block">
+        <h2 class="detail-block-title">Course Overview</h2>
+        <p class="detail-overview-text">
+          {% if course.overview %}{{ course.overview }}{% else %}{{ course.short_tagline }}{% endif %}
+        </p>
+      </div>
+
+      <!-- Tools & Technologies -->
+      {% if course.tools_list %}
+      <div class="detail-block">
+        <h2 class="detail-block-title">Tools & Technologies Covered</h2>
+        <div class="tools-chip-grid">
+          {% for tool in course.tools_list %}
+            <span class="tool-chip">{{ tool }}</span>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+      <!-- Who Should Join & Career Outcomes -->
+      {% if course.who_should_join_list or course.career_outcomes_list %}
+      <div class="detail-check-grid">
+        {% if course.who_should_join_list %}
+        <div class="detail-block">
+          <h2 class="detail-block-title">Who Should Join</h2>
+          <ul class="detail-check-list">
+            {% for point in course.who_should_join_list %}
+              <li>{{ point }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% endif %}
+
+        {% if course.career_outcomes_list %}
+        <div class="detail-block">
+          <h2 class="detail-block-title">Career Outcomes</h2>
+          <ul class="detail-check-list">
+            {% for outcome in course.career_outcomes_list %}
+              <li>{{ outcome }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% endif %}
+      </div>
+      {% endif %}
+
+      <!-- Strictly 3-Module Preview + Full Syllabus Request Banner -->
+      <div class="detail-block">
+        <h2 class="detail-block-title">Curriculum Preview (First 3 Modules)</h2>
+        <div class="detail-module-list">
+          {% for mod in course.preview_modules %}
+            <div class="detail-module-item">
+              <span class="detail-module-badge">Module 0{{ forloop.counter }}</span>
+              <div>
+                <h3 class="detail-module-title">{{ mod.title }}</h3>
+                {% if mod.topics_preview %}
+                  <p class="detail-module-topics">{{ mod.topics_preview }}</p>
+                {% endif %}
+              </div>
+            </div>
+          {% empty %}
+            <div class="detail-module-item">
+              <span class="detail-module-badge">Practical</span>
+              <div>
+                <h3 class="detail-module-title">Hands-On Lab Curriculum & Guided Projects</h3>
+                <p class="detail-module-topics">Request the full syllabus PDF for the complete module breakdown.</p>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+
+        <div class="syllabus-locked-banner">
+          <div>
+            <div class="syllabus-locked-title">Want the Complete Module-by-Module Syllabus?</div>
+            <p class="syllabus-locked-sub">
+              Share your name & mobile number and our team will send you the detailed PDF in minutes.
+            </p>
+          </div>
+          <button
+            type="button"
+            class="pub-btn pub-btn-primary js-open-syllabus-modal"
+            data-course-id="{{ course.pk }}"
+            data-course-name="{{ course.title }}"
+          >
+            Get Full Syllabus PDF
+          </button>
+        </div>
+      </div>
+
+      <!-- Course-Specific FAQs Accordion -->
+      {% if course.faqs.all %}
+      <div class="detail-block">
+        <h2 class="detail-block-title">Frequently Asked Questions</h2>
+        <div class="faq-list">
+          {% for faq in course.faqs.all %}
+            <div class="faq-item js-faq-item">
+              <button
+                type="button"
+                class="faq-trigger js-faq-trigger"
+                aria-expanded="false"
+                aria-controls="faq-panel-{{ faq.pk }}"
+              >
+                <span>{{ faq.question }}</span>
+                <span class="faq-icon" aria-hidden="true">+</span>
+              </button>
+              <div id="faq-panel-{{ faq.pk }}" class="faq-panel" hidden>
+                {{ faq.answer|linebreaksbr }}
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Sticky Sidebar Card -->
+    <aside class="detail-sidebar">
+      <div class="sidebar-cta-card">
+        <h2 class="sidebar-card-title">Program Snapshot</h2>
+        <ul class="sidebar-highlights">
+          <li><span>Duration</span><strong>{{ course.duration_label }}</strong></li>
+          {% if course.level_badge %}
+            <li><span>Level</span><strong>{{ course.level_badge }}</strong></li>
+          {% endif %}
+          <li><span>Training Style</span><strong>1-on-1 Practical Labs</strong></li>
+          <li><span>Certificate</span><strong>Included</strong></li>
+          <li><span>Batch Timings</span><strong>Flexible (Mon–Sat)</strong></li>
+        </ul>
+
+        <div class="sidebar-btn-stack">
+          <button
+            type="button"
+            class="pub-btn pub-btn-primary js-open-syllabus-modal"
+            data-course-id="{{ course.pk }}"
+            data-course-name="{{ course.title }}"
+          >
+            Get Full Syllabus PDF
+          </button>
+          <a href="#course-enquiry" class="pub-btn pub-btn-dark">Enquire About This Course</a>
+          {% if site.whatsapp_number %}
+            <a
+              href="https://wa.me/{{ site.whatsapp_number }}"
+              target="_blank"
+              rel="noopener"
+              class="pub-btn pub-btn-outline"
+            >
+              Chat on WhatsApp
+            </a>
+          {% endif %}
+        </div>
+
+        {% with contact_phone=site.phone_primary|default:site.phone_secondary %}
+          {% if contact_phone %}
+            <p class="sidebar-help-note">
+              Have a quick question? Call
+              <a href="tel:{{ contact_phone|cut:' ' }}">{{ contact_phone }}</a>
+            </p>
+          {% endif %}
+        {% endwith %}
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- 3. Student Reviews for This Course -->
+{% if course_testimonials %}
+<section class="section-band section-band-alt">
+  <div class="container">
+    <div class="section-header-row">
+      <div>
+        <h2 class="section-heading">What {{ course.title }} Students Say</h2>
+        <p class="section-sub">Verified reviews from learners who completed this program.</p>
+      </div>
+      <a href="{% url 'website:stories' %}" class="pub-btn pub-btn-outline">All Stories →</a>
+    </div>
+
+    <div class="testimonials-grid">
+      {% for story in course_testimonials %}
+        {% include "website/partials/testimonial_card.html" with story=story %}
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<!-- 4. Pre-Selected Course Enquiry Form -->
+<section class="section-band {% if not course_testimonials %}section-band-alt{% endif %}" id="course-enquiry">
+  <div class="container enquiry-layout">
+    <div>
+      <h2 class="section-heading">Enquire for {{ course.title }}</h2>
+      <p class="section-sub">
+        Ask about upcoming batch dates, fee options, or schedule a free demo session at {{ site.institute_name }}.
+      </p>
+      <ul class="enquiry-info-list">
+        <li>Get batch timing options suited to college or office hours</li>
+        <li>Meet our instructors and preview real student projects</li>
+        <li>Instant follow-up directly from our counselling desk</li>
+      </ul>
+    </div>
+
+    <div class="enquiry-card">
+      <div id="public-enquiry-feedback" class="pub-form-feedback" role="alert"></div>
+
+      <form id="public-enquiry-form" method="post" action="{% url 'website:enquiry_submit' %}">
+        {% csrf_token %}
+        {{ enquiry_form.website_url }}
+
+        <div class="pub-form-grid">
+          <div class="pub-field">
+            <label class="pub-label" for="{{ enquiry_form.name.id_for_label }}">Full Name *</label>
+            {{ enquiry_form.name }}
+          </div>
+
+          <div class="pub-field">
+            <label class="pub-label" for="{{ enquiry_form.mobile_no.id_for_label }}">Mobile / WhatsApp *</label>
+            {{ enquiry_form.mobile_no }}
+          </div>
+
+          <div class="pub-field">
+            <label class="pub-label" for="{{ enquiry_form.course.id_for_label }}">Interested Course</label>
+            {{ enquiry_form.course }}
+          </div>
+
+          <div class="pub-field">
+            <label class="pub-label" for="{{ enquiry_form.preferred_center.id_for_label }}">Preferred Center</label>
+            {{ enquiry_form.preferred_center }}
+          </div>
+
+          <div class="pub-field pub-field-full">
+            <label class="pub-label" for="{{ enquiry_form.notes.id_for_label }}">Message / Preferred Batch</label>
+            {{ enquiry_form.notes }}
+          </div>
+        </div>
+
+        <button type="submit" id="public-enquiry-submit" class="pub-btn pub-btn-primary pub-submit-full">
+          Submit Enquiry for {{ course.title }}
+        </button>
+      </form>
+    </div>
+  </div>
+</section>
+
+<!-- 5. Related Courses in Same Career Tracks -->
+{% if related_courses %}
+<section class="section-band">
+  <div class="container">
+    <div class="section-header-row">
+      <div>
+        <h2 class="section-heading">Related Courses You May Like</h2>
+        <p class="section-sub">More programs in the same career tracks.</p>
+      </div>
+      <a href="{% url 'website:catalog' %}" class="pub-btn pub-btn-dark">Explore All Courses →</a>
+    </div>
+
+    <div class="courses-grid">
+      {% for rel in related_courses %}
+        {% include "website/partials/course_card.html" with course=rel %}
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endif %}
+
+{% include "website/partials/syllabus_modal.html" %}
+{% endblock %}
+
+{% block extra_js %}
+  <script src="{% static 'website/js/website_leads.js' %}" defer></script>
+  <script src="{% static 'website/js/testimonials.js' %}" defer></script>
+  <script src="{% static 'website/js/course_detail.js' %}" defer></script>
+{% endblock %}

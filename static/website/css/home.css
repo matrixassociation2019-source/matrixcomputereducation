@@ -233,6 +233,10 @@
   line-height: 1.3;
 }
 
+.course-title a:hover {
+  color: var(--brand-red);
+}
+
 .course-desc {
   font-size: 0.9rem;
   color: #4B5563;

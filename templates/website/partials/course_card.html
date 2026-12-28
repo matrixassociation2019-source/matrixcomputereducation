@@ -11,7 +11,9 @@
       <span class="course-duration">{{ course.duration_label }}</span>
     </div>
 
-    <h3 class="course-title">{{ course.title }}</h3>
+    <h3 class="course-title">
+      <a href="{% url 'website:course_detail' course.slug %}">{{ course.title }}</a>
+    </h3>
 
     {% if course.level_badge %}
       <span class="course-level-tag">{{ course.level_badge }}</span>
@@ -37,26 +39,22 @@
         {% endfor %}
       </ul>
       <div class="module-locked-note">
-        Download the full Syllabus PDF for all modules, lab projects & certification roadmap.
+        Get the full Syllabus PDF for all modules, lab projects & certification roadmap.
       </div>
     </div>
   </div>
 
   <div class="course-card-actions">
+    <a href="{% url 'website:course_detail' course.slug %}" class="pub-btn pub-btn-dark">
+      View Details
+    </a>
     <button
       type="button"
       class="pub-btn pub-btn-primary js-open-syllabus-modal"
       data-course-id="{{ course.pk }}"
       data-course-name="{{ course.title }}"
     >
-      Get Syllabus PDF
+      Syllabus PDF
     </button>
-    <a
-      href="{% url 'website:home' %}?course={{ course.pk }}#enquiry"
-      class="pub-btn pub-btn-outline js-enquire-course"
-      data-course-id="{{ course.pk }}"
-    >
-      Enquire
-    </a>
   </div>
 </article>
