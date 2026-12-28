@@ -6,6 +6,7 @@ from .models import (
     PublicCourseCategory,
     PublicCourseFAQ,
     PublicCourseModule,
+    PublicMentor,
     SiteSettings,
     StudentTestimonial,
 )
@@ -59,6 +60,18 @@ class SiteSettingsAdmin(admin.ModelAdmin):
                     "send_whatsapp_alert_to_manager",
                     "alert_manager",
                     "fallback_manager_whatsapp",
+                )
+            },
+        ),
+        (
+            "About Us Page Content",
+            {
+                "fields": (
+                    "about_badge",
+                    "about_headline",
+                    "about_story",
+                    "about_mission",
+                    "about_vision",
                 )
             },
         ),
@@ -258,3 +271,50 @@ class GalleryItemAdmin(admin.ModelAdmin):
     @admin.display(boolean=True, description="Photo Ready")
     def has_photo(self, obj):
         return bool(obj.photo_src)
+
+@admin.register(PublicMentor)
+class PublicMentorAdmin(admin.ModelAdmin):
+    list_display = (
+        "name",
+        "role_title",
+        "experience_label",
+        "has_photo",
+        "is_published",
+        "display_order",
+    )
+    list_filter = ("is_published",)
+    list_editable = ("is_published", "display_order")
+    search_fields = ("name", "role_title", "specialties", "bio")
+    fieldsets = (
+        (
+            "Mentor Profile",
+            {
+                "fields": (
+                    ("name", "role_title"),
+                    "experience_label",
+                    "specialties",
+                    "bio",
+                )
+            },
+        ),
+        (
+            "Photo & Social Links (Optional)",
+            {
+                "fields": (
+                    "photo_url",
+                    "photo",
+                    ("linkedin_url", "github_url"),
+                )
+            },
+        ),
+        (
+            "Website Visibility",
+            {
+                "fields": (("is_published", "display_order"),),
+            },
+        ),
+    )
+
+    @admin.display(boolean=True, description="Photo")
+    def has_photo(self, obj):
+        return bool(obj.avatar_src)

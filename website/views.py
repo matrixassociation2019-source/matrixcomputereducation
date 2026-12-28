@@ -12,10 +12,13 @@ from whatsapp.services import send_website_enquiry_manager_alert
 
 from .forms import PublicEnquiryForm, QuickSyllabusUnlockForm
 from .models import (
-    PublicCourse, PublicCourseCategory,
-    SiteSettings, StudentTestimonial,
     GalleryItem,
-    )
+    PublicCourse,
+    PublicCourseCategory,
+    PublicMentor,
+    SiteSettings,
+    StudentTestimonial,
+)
 
 _SYLLABUS_SIGNER = TimestampSigner(salt="matrix-syllabus-pdf-v1")
 
@@ -428,5 +431,48 @@ class ProgramDetailView(View):
                 "related_courses": related_courses,
                 "enquiry_form": PublicEnquiryForm(initial={"course": course}),
                 "syllabus_form": QuickSyllabusUnlockForm(),
+            },
+        )
+
+class AboutView(View):
+    """Public About Us & Mentors showcase page (/about/)."""
+    template_name = "website/about.html"
+
+    def get(self, request):
+        site_settings = SiteSettings.get_solo()
+        mentors = list(
+            PublicMentor.objects.filter(is_published=True).order_by("display_order", "name")
+        )
+
+        teaching_pillars = [
+            {
+                "num": "01",
+                "title": "1-on-1 Practical Lab Guidance",
+                "desc": "Dedicated computer lab time where instructors review your code, formulas, and designs line-by-line instead of rushing theory.",
+            },
+            {
+                "num": "02",
+                "title": "Project-First Learning",
+                "desc": "Every career track culminates in practical projects you can demo in college vivas, client pitches, or technical interviews.",
+            },
+            {
+                "num": "03",
+                "title": "Flexible Batch Schedules",
+                "desc": "Morning, afternoon, and evening weekday batches designed to fit cleanly around school, college, and work routines.",
+            },
+            {
+                "num": "04",
+                "title": "Structured Career Roadmaps",
+                "desc": "Clear progression from fundamentals to job-ready tools, backed by assessments, mock guidance, and verified certificates.",
+            },
+        ]
+
+        return render(
+            request,
+            self.template_name,
+            {
+                "site": site_settings,
+                "mentors": mentors,
+                "teaching_pillars": teaching_pillars,
             },
         )

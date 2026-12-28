@@ -1,0 +1,154 @@
+{% extends "website/base_public.html" %}
+{% load static %}
+
+{% block title %}About Us & Mentors | {{ site.institute_name }}{% endblock %}
+
+{% block extra_css %}
+  <link rel="stylesheet" href="{% static 'website/css/home.css' %}">
+  <link rel="stylesheet" href="{% static 'website/css/about.css' %}">
+{% endblock %}
+
+{% block content %}
+<!-- 1. About Hero -->
+<section class="about-hero">
+  <div class="container">
+    <div class="about-hero-inner">
+      {% if site.about_badge %}
+        <span class="hero-badge">{{ site.about_badge }}</span>
+      {% endif %}
+      <h1 class="about-hero-title">{{ site.about_headline }}</h1>
+      <p class="about-hero-sub">{{ site.tagline }}</p>
+      <div class="hero-cta-row">
+        <a href="{% url 'website:catalog' %}" class="pub-btn pub-btn-primary">Explore Tech Courses</a>
+        <a href="#mentors" class="pub-btn pub-btn-dark">Meet Our Mentors</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 2. Trust Numbers Strip (Synced with SiteSettings) -->
+{% if site.stats_list %}
+<section class="stats-section">
+  <div class="container">
+    <div class="stats-grid">
+      {% for item in site.stats_list %}
+        <div class="stat-card">
+          <div class="stat-value">{{ item.value }}</div>
+          <div class="stat-label">{{ item.label }}</div>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<!-- 3. Institute Story + Mission & Vision -->
+<section class="section-band">
+  <div class="container story-grid">
+    <div class="story-card">
+      <h2 class="section-heading">Our Story & Teaching Focus</h2>
+      <p class="story-text">{{ site.about_story }}</p>
+    </div>
+
+    <div class="mv-stack">
+      <div class="mv-card mv-card-dark">
+        <div class="mv-label">Our Mission</div>
+        <h3 class="mv-title">Hands-On Skills Over Rote Theory</h3>
+        <p class="mv-desc">{{ site.about_mission }}</p>
+      </div>
+
+      <div class="mv-card">
+        <div class="mv-label">Our Vision</div>
+        <h3 class="mv-title">Career-Ready Local Tech Talent</h3>
+        <p class="mv-desc">{{ site.about_vision }}</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 4. How We Teach -->
+<section class="section-band section-band-alt">
+  <div class="container">
+    <h2 class="section-heading">How We Train Students</h2>
+    <p class="section-sub">A structured, practical workflow built for beginners, college students, and working professionals.</p>
+
+    <div class="pillars-grid">
+      {% for pillar in teaching_pillars %}
+        <div class="pillar-card">
+          <span class="pillar-num">{{ pillar.num }}</span>
+          <h3 class="pillar-title">{{ pillar.title }}</h3>
+          <p class="pillar-desc">{{ pillar.desc }}</p>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<!-- 5. Mentors & Faculty Showcase -->
+<section class="section-band" id="mentors">
+  <div class="container">
+    <div class="section-header-row">
+      <div>
+        <h2 class="section-heading">Meet Our Mentors</h2>
+        <p class="section-sub">Learn directly from instructors who guide real code, labs, and student projects every day.</p>
+      </div>
+      <a href="{% url 'website:stories' %}" class="pub-btn pub-btn-outline">Read Student Reviews →</a>
+    </div>
+
+    {% if mentors %}
+      <div class="mentors-grid">
+        {% for mentor in mentors %}
+          {% include "website/partials/mentor_card.html" with mentor=mentor %}
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state-box">
+        Add instructor profiles under <strong>Admin → Website → Public Mentors</strong> to showcase your mentors here.
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+<!-- 6. Visit Our Center Banner -->
+<section class="section-band section-band-alt">
+  <div class="container">
+    <div class="visit-banner">
+      <div>
+        <h2 class="visit-title">Visit {{ site.institute_name }} for a Free Lab Demo</h2>
+        <ul class="visit-details">
+          <li><strong>Address:</strong> {{ site.address }}</li>
+          <li><strong>Timings:</strong> {{ site.timings }}</li>
+          {% with contact_phone=site.phone_primary|default:site.phone_secondary %}
+            {% if contact_phone %}
+              <li>
+                <strong>Call Us:</strong>
+                <a href="tel:{{ contact_phone|cut:' ' }}">{{ contact_phone }}</a>
+              </li>
+            {% endif %}
+          {% endwith %}
+        </ul>
+      </div>
+
+      <div class="visit-actions">
+        <a href="{% url 'website:home' %}#enquiry" class="pub-btn pub-btn-primary">
+          Book Free Counselling
+        </a>
+        {% if site.google_maps_url %}
+          <a
+            href="{{ site.google_maps_url }}"
+            target="_blank"
+            rel="noopener"
+            class="pub-btn visit-outline-light"
+          >
+            Get Directions on Google Maps →
+          </a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+  <script src="{% static 'website/js/about.js' %}" defer></script>
+{% endblock %}

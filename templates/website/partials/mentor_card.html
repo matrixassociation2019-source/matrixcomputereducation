@@ -1,0 +1,52 @@
+<article class="mentor-card">
+  <div>
+    <div class="mentor-header">
+      {% if mentor.avatar_src %}
+        <img
+          src="{{ mentor.avatar_src }}"
+          alt="{{ mentor.name }}"
+          class="mentor-avatar"
+          loading="lazy"
+        >
+      {% else %}
+        <div class="mentor-initials" aria-hidden="true">{{ mentor.initials }}</div>
+      {% endif %}
+
+      <div>
+        <h3 class="mentor-name">{{ mentor.name }}</h3>
+        <div class="mentor-role">{{ mentor.role_title }}</div>
+        {% if mentor.experience_label %}
+          <span class="mentor-exp">{{ mentor.experience_label }}</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <p class="mentor-bio is-clamped">{{ mentor.bio }}</p>
+    <button type="button" class="mentor-bio-toggle js-mentor-bio-toggle" aria-expanded="false">
+      Read more
+    </button>
+
+    {% if mentor.specialties_list %}
+      <div class="mentor-skills">
+        {% for skill in mentor.specialties_list %}
+          <span class="mentor-skill-chip">{{ skill }}</span>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </div>
+
+  {% if mentor.linkedin_url or mentor.github_url %}
+    <div class="mentor-links">
+      {% if mentor.linkedin_url %}
+        <a href="{{ mentor.linkedin_url }}" target="_blank" rel="noopener" class="mentor-social-link">
+          LinkedIn →
+        </a>
+      {% endif %}
+      {% if mentor.github_url %}
+        <a href="{{ mentor.github_url }}" target="_blank" rel="noopener" class="mentor-social-link">
+          GitHub →
+        </a>
+      {% endif %}
+    </div>
+  {% endif %}
+</article>

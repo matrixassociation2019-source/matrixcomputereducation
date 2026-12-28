@@ -110,6 +110,39 @@ class SiteSettings(models.Model):
         help_text="Optional override mobile number if no Manager user is selected above.",
     )
 
+    # About Us Page Content (Editable from Admin)
+    about_badge = models.CharField(
+        max_length=80,
+        default="About Matrix Computer Education",
+        blank=True,
+    )
+    about_headline = models.CharField(
+        max_length=180,
+        default="Practical Computer Education Built for Real Tech Careers.",
+    )
+    about_story = models.TextField(
+        default=(
+            "Matrix Computer Education was founded with a straightforward belief: "
+            "students learn technology by building, not memorizing slides. "
+            "Every batch combines structured concepts with 1-on-1 lab guidance, "
+            "real-world projects, and continuous mentor feedback so learners gain "
+            "confidence for college projects, internships, and technical jobs."
+        ),
+        help_text="Main institute story shown on the /about/ page.",
+    )
+    about_mission = models.TextField(
+        default=(
+            "To make industry-relevant programming, web development, data, design, "
+            "and accounting skills accessible through hands-on practical training."
+        ),
+    )
+    about_vision = models.TextField(
+        default=(
+            "To be the most trusted local tech training institute where every student "
+            "graduates with real portfolio projects and job-ready problem-solving skills."
+        ),
+    )
+
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -512,3 +545,74 @@ class PublicCourseFAQ(models.Model):
 
     def __str__(self):
         return f"{self.course.title} — {self.question[:60]}"
+
+class PublicMentor(models.Model):
+    """
+    Public-facing instructor/mentor profiles shown on /about/.
+    Kept separate from internal MIS Employee records so Website Content Manager
+    controls public bios, skills, and visibility safely.
+    """
+    name = models.CharField(max_length=120)
+    role_title = models.CharField(
+        max_length=120,
+        help_text="Public designation (e.g., Senior Python & Web Mentor, Data & SQL Instructor).",
+    )
+    experience_label = models.CharField(
+        max_length=60,
+        blank=True,
+        help_text="Optional experience tag (e.g., 5+ Years Teaching & Dev).",
+    )
+    specialties = models.CharField(
+        max_length=250,
+        blank=True,
+        help_text="Comma-separated skills (e.g., Python, Django, SQL, React, Git).",
+    )
+    bio = models.TextField(
+        help_text="Short mentor introduction and teaching focus.",
+    )
+
+    photo = models.FileField(
+        upload_to="website/mentors/",
+        blank=True,
+        null=True,
+        validators=[FileExtensionValidator(allowed_extensions=["jpg", "jpeg", "png", "webp"])],
+        help_text="Optional local photo upload (JPG/PNG/WebP).",
+    )
+    photo_url = models.URLField(
+        blank=True,
+        default="",
+        help_text="Optional external photo URL (e.g., Cloudinary — persists across Render redeploys).",
+    )
+
+    linkedin_url = models.URLField(blank=True, default="")
+    github_url = models.URLField(blank=True, default="")
+
+    is_published = models.BooleanField(default=True)
+    display_order = models.PositiveSmallIntegerField(default=10)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["display_order", "name"]
+        verbose_name = "Public Mentor"
+        verbose_name_plural = "Public Mentors"
+
+    def __str__(self):
+        return f"{self.name} — {self.role_title}"
+
+    @property
+    def avatar_src(self) -> str:
+        if self.photo_url:
+            return self.photo_url
+        if self.photo:
+            return self.photo.url
+        return ""
+
+    @property
+    def initials(self) -> str:
+        parts = [p[0].upper() for p in (self.name or "").split() if p]
+        return "".join(parts[:2]) or "MT"
+
+    @property
+    def specialties_list(self) -> list[str]:
+        return [s.strip() for s in (self.specialties or "").split(",") if s.strip()]
