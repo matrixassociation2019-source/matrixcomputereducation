@@ -1,0 +1,75 @@
+<div
+  id="syllabus-unlock-modal"
+  class="pub-modal-backdrop"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="syllabus-modal-title"
+>
+  <div class="pub-modal-card">
+    <div class="pub-modal-header">
+      <h3 id="syllabus-modal-title" class="pub-modal-title">Get Full Syllabus PDF</h3>
+      <button
+        type="button"
+        id="syllabus-modal-close"
+        class="pub-modal-close"
+        aria-label="Close"
+      >×</button>
+    </div>
+
+    <p class="pub-modal-sub">
+      Enter your name and mobile number to receive the complete syllabus PDF for
+      <span id="modal-syllabus-course" class="pub-modal-course-name"></span>.
+    </p>
+
+    <div id="syllabus-modal-feedback" class="pub-form-feedback" role="alert"></div>
+
+    <form id="syllabus-unlock-form" method="post" action="{% url 'website:syllabus_unlock' %}">
+      {% csrf_token %}
+      <input type="hidden" name="course_id" id="id_syllabus_course_id" value="">
+      {{ syllabus_form.website_url }}
+
+      <div class="pub-field">
+        <label class="pub-label" for="id_syllabus_name">Full Name *</label>
+        <input
+          type="text"
+          name="name"
+          id="id_syllabus_name"
+          class="pub-input"
+          placeholder="Enter your name"
+          required
+          autocomplete="name"
+        >
+      </div>
+
+      <div class="pub-field">
+        <label class="pub-label" for="id_syllabus_mobile">Mobile / WhatsApp Number *</label>
+        <input
+          type="tel"
+          name="mobile_no"
+          id="id_syllabus_mobile"
+          class="pub-input"
+          placeholder="10-digit mobile number"
+          inputmode="numeric"
+          required
+          autocomplete="tel"
+        >
+      </div>
+
+      <button
+        type="submit"
+        id="syllabus-modal-submit"
+        class="pub-btn pub-btn-primary pub-submit-full"
+      >
+        Send Syllabus PDF
+      </button>
+    </form>
+  </div>
+</div>
+
+<div
+  id="syllabus-page-toast"
+  class="pub-page-toast"
+  role="status"
+  aria-live="polite"
+  hidden
+></div>

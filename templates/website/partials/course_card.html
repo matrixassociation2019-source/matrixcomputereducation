@@ -1,0 +1,62 @@
+<article class="course-card">
+  <div>
+    <div class="course-meta-row">
+      <div class="course-cat-badges">
+        {% for cat in course.categories.all %}
+          <a href="{% url 'website:catalog' %}?category={{ cat.slug }}" class="course-cat-badge">
+            {{ cat.name }}
+          </a>
+        {% endfor %}
+      </div>
+      <span class="course-duration">{{ course.duration_label }}</span>
+    </div>
+
+    <h3 class="course-title">{{ course.title }}</h3>
+
+    {% if course.level_badge %}
+      <span class="course-level-tag">{{ course.level_badge }}</span>
+    {% endif %}
+
+    {% if course.short_tagline %}
+      <p class="course-desc">{{ course.short_tagline }}</p>
+    {% endif %}
+
+    <div class="module-preview-box">
+      <div class="module-preview-heading">Syllabus Preview (Top 3 Modules)</div>
+      <ul class="module-list">
+        {% for mod in course.preview_modules %}
+          <li class="module-item">
+            <span class="module-num">0{{ forloop.counter }}.</span>
+            <strong>{{ mod.title }}</strong>
+            {% if mod.topics_preview %}
+              <span class="module-topics">{{ mod.topics_preview }}</span>
+            {% endif %}
+          </li>
+        {% empty %}
+          <li class="module-item">Hands-on lab sessions & practical tech projects.</li>
+        {% endfor %}
+      </ul>
+      <div class="module-locked-note">
+        Download the full Syllabus PDF for all modules, lab projects & certification roadmap.
+      </div>
+    </div>
+  </div>
+
+  <div class="course-card-actions">
+    <button
+      type="button"
+      class="pub-btn pub-btn-primary js-open-syllabus-modal"
+      data-course-id="{{ course.pk }}"
+      data-course-name="{{ course.title }}"
+    >
+      Get Syllabus PDF
+    </button>
+    <a
+      href="{% url 'website:home' %}?course={{ course.pk }}#enquiry"
+      class="pub-btn pub-btn-outline js-enquire-course"
+      data-course-id="{{ course.pk }}"
+    >
+      Enquire
+    </a>
+  </div>
+</article>

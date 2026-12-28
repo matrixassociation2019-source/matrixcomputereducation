@@ -23,7 +23,7 @@ from django.urls import path,include
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('accounts/',include("accounts.urls")),
-    path("",include("dashboard.urls")),
+    path("dashboard/",include("dashboard.urls")),
     path("centers/", include("centers.urls")),
     path("courses/", include("courses.urls")),
     path("enquiries/", include("enquiries.urls")),
@@ -34,6 +34,7 @@ urlpatterns = [
     path("reports/", include("reports.urls")),
     path("employees/", include("employees.urls")),
     path("whatsapp/", include("whatsapp.urls")),
+    path("",include("website.urls")),
 
 ]
 

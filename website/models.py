@@ -1,0 +1,285 @@
+from django.conf import settings
+from django.db import models
+from django.core.validators import FileExtensionValidator
+from django.utils.text import slugify
+from courses.models import Course
+from accounts.models import RoleChoices
+
+def _generate_unique_slug(model_cls, base_text: str, instance_pk=None) -> str:
+    base_slug = slugify(base_text or "") or "item"
+    slug = base_slug
+    counter = 2
+    qs = model_cls.objects.all()
+    if instance_pk:
+        qs = qs.exclude(pk=instance_pk)
+    while qs.filter(slug=slug).exists():
+        slug = f"{base_slug}-{counter}"
+        counter += 1
+    return slug
+
+class SiteSettings(models.Model):
+    """
+    Single-row configuration for the public Matrix Computer Education website.
+    All numbers, headings, announcements, contact info, and WhatsApp alert targets
+    are editable directly from Django Admin.
+    """
+
+    # Top Announcement Bar
+    announcement_enabled = models.BooleanField(default=True)
+    announcement_text = models.CharField(
+        max_length=200,
+        default="New Batches Starting Soon — Book Your Free Demo & Career Counselling Session!",
+    )
+
+    # Hero Section
+    hero_badge = models.CharField(
+        max_length=100,
+        default="Practical IT & Career Training Institute",
+    )
+    hero_title = models.CharField(
+        max_length=180,
+        default="Build Real Tech Skills That Get You Hired.",
+    )
+    hero_subtitle = models.TextField(
+        default=(
+            "Hands-on computer education in Python, Web Development, Data Analytics, "
+            "Tally, Excel, and Programming — guided by experienced mentors with real-world projects."
+        ),
+    )
+    hero_cta_text = models.CharField(max_length=60, default="Enquire Now")
+
+    # Key Numbers / Trust Strip (Editable anytime from Admin)
+    stat_1_value = models.CharField(max_length=30, default="350+")
+    stat_1_label = models.CharField(max_length=60, default="Active Students")
+
+    stat_2_value = models.CharField(max_length=30, default="15+")
+    stat_2_label = models.CharField(max_length=60, default="Career Courses")
+
+    stat_3_value = models.CharField(max_length=30, default="10+")
+    stat_3_label = models.CharField(max_length=60, default="Years of Excellence")
+
+    stat_4_value = models.CharField(max_length=30, default="100%")
+    stat_4_label = models.CharField(max_length=60, default="Practical Lab Training")
+
+    # Contact & Footer Details
+    institute_name = models.CharField(max_length=120, default="Matrix Computer Education")
+    tagline = models.CharField(
+        max_length=180,
+        default="Empowering students with practical computer & software skills.",
+    )
+    phone_primary = models.CharField(max_length=25, default="+91 98765 43210")
+    phone_secondary = models.CharField(max_length=25, blank=True, default="")
+    whatsapp_number = models.CharField(
+        max_length=25,
+        blank=True,
+        default="",
+        help_text="Public WhatsApp number for the click-to-chat button (e.g., 919876543210).",
+    )
+    email = models.EmailField(blank=True, default="info@matrixcomputereducation.in")
+    address = models.TextField(
+        default="Dahisar East, Mumbai, Maharashtra",
+    )
+    timings = models.CharField(
+        max_length=120,
+        default="Mon – Sat: 8:00 AM – 9:00 PM",
+    )
+    google_maps_url = models.URLField(blank=True, default="")
+    instagram_url = models.URLField(blank=True, default="")
+    youtube_url = models.URLField(blank=True, default="")
+
+    # Manager WhatsApp Alert Settings (used in Step 2 for public enquiry auto-alerts)
+    send_whatsapp_alert_to_manager = models.BooleanField(
+        default=True,
+        help_text="Automatically send Meta Cloud API WhatsApp alert when a public enquiry is submitted.",
+    )
+    alert_manager = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="website_alert_settings",
+        limit_choices_to={"groups__name": RoleChoices.MANAGER},
+        help_text="Manager whose Employee mobile number receives instant enquiry alerts.",
+    )
+    fallback_manager_whatsapp = models.CharField(
+        max_length=20,
+        blank=True,
+        default="",
+        help_text="Optional override mobile number if no Manager user is selected above.",
+    )
+
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Website Settings"
+        verbose_name_plural = "Website Settings"
+
+    def __str__(self):
+        return f"{self.institute_name} — Public Website Settings"
+
+    @classmethod
+    def get_solo(cls):
+        """Returns the single SiteSettings record, creating defaults on first visit."""
+        obj = cls.objects.select_related("alert_manager", "alert_manager__employee_profile").first()
+        if obj is None:
+            obj = cls.objects.create()
+        return obj
+
+    @property
+    def stats_list(self):
+        items = [
+            (self.stat_1_value, self.stat_1_label),
+            (self.stat_2_value, self.stat_2_label),
+            (self.stat_3_value, self.stat_3_label),
+            (self.stat_4_value, self.stat_4_label),
+        ]
+        return [{"value": v, "label": l} for v, l in items if v and l]
+
+
+class PublicCourseCategory(models.Model):
+    """
+    Public career-track categories displayed as filter pills
+    (e.g., Frontend Developer, Full Stack Developer, Data Analyst, Graphics Designer, Accounting).
+    """
+    name = models.CharField(max_length=100, unique=True)
+    slug = models.SlugField(max_length=120, unique=True, blank=True)
+    short_description = models.CharField(
+        max_length=220,
+        blank=True,
+        help_text="Optional 1-line intro shown when a student selects this category pill.",
+    )
+    display_order = models.PositiveSmallIntegerField(default=10)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["display_order", "name"]
+        verbose_name = "Public Course Category"
+        verbose_name_plural = "Public Course Categories"
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            self.slug = _generate_unique_slug(PublicCourseCategory, self.name, self.pk)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
+
+class PublicCourse(models.Model):
+    """
+    Standalone public-facing tech course managed independently of internal MIS courses.
+    Supports Many-to-Many categories so one course (e.g., SQL) appears in multiple tracks.
+    """
+    title = models.CharField(max_length=150)
+    slug = models.SlugField(max_length=170, unique=True, blank=True)
+    code = models.CharField(
+        max_length=30,
+        blank=True,
+        help_text="Optional short code used in PDF download filenames (e.g., SQL-01, REACT-01).",
+    )
+    categories = models.ManyToManyField(
+        PublicCourseCategory,
+        related_name="courses",
+        help_text="Select one or more career categories (e.g., SQL -> Full Stack Developer + Data Analyst).",
+    )
+    short_tagline = models.CharField(
+        max_length=200,
+        help_text="Concise public description shown on the course card.",
+    )
+    duration_label = models.CharField(
+        max_length=50,
+        default="3 Months",
+        help_text="Public duration label (e.g., 6 Weeks, 3 Months, 90 Days).",
+    )
+    level_badge = models.CharField(
+        max_length=40,
+        default="Beginner to Job-Ready",
+        blank=True,
+    )
+
+    # Visibility & Homepage Curation
+    is_published = models.BooleanField(
+        default=True,
+        help_text="Uncheck to hide this course from the public website without deleting it.",
+    )
+    is_featured_on_home = models.BooleanField(
+        default=False,
+        help_text="Feature on the homepage (maximum 3 featured courses are displayed).",
+    )
+    display_order = models.PositiveSmallIntegerField(default=10)
+
+    # Gated Syllabus PDF (unlocked after fast Name + Mobile submission)
+    syllabus_pdf = models.FileField(
+        upload_to="website/syllabi/",
+        blank=True,
+        null=True,
+        validators=[FileExtensionValidator(allowed_extensions=["pdf"])],
+        help_text="Upload full Syllabus PDF.",
+    )
+    syllabus_pdf_url = models.URLField(
+        blank=True,
+        default="",
+        help_text="Optional external PDF URL (Cloudinary / Google Drive — recommended on Render).",
+    )
+
+    # Optional bridge to internal MIS Course (never required for the website manager)
+    mis_course = models.ForeignKey(
+        Course,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="public_courses",
+        help_text="Optional: link to an internal MIS course so enquiries auto-tag it in MIS.",
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["display_order", "title"]
+        verbose_name = "Public Course"
+        verbose_name_plural = "Public Courses"
+
+    def save(self, *args, **kwargs):
+        if self.code:
+            self.code = self.code.strip().upper()
+        if not self.slug:
+            self.slug = _generate_unique_slug(PublicCourse, self.title, self.pk)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.title
+
+    @property
+    def has_syllabus_pdf(self) -> bool:
+        return bool(self.syllabus_pdf or self.syllabus_pdf_url)
+
+    @property
+    def preview_modules(self):
+        """Strictly returns at most 3 modules for public preview."""
+        return list(self.modules.all()[:3])
+
+
+class PublicCourseModule(models.Model):
+    """Preview syllabus modules (public site renders strictly the first 3 per course)."""
+    course = models.ForeignKey(
+        PublicCourse,
+        on_delete=models.CASCADE,
+        related_name="modules",
+    )
+    order = models.PositiveSmallIntegerField(default=1)
+    title = models.CharField(max_length=140)
+    topics_preview = models.CharField(
+        max_length=220,
+        blank=True,
+        help_text="Optional short topic list (e.g., SELECT, JOINs, GROUP BY, Subqueries).",
+    )
+
+    class Meta:
+        ordering = ["order", "pk"]
+        verbose_name = "Course Preview Module"
+        verbose_name_plural = "Course Preview Modules"
+
+    def __str__(self):
+        return f"Module {self.order}: {self.title}"

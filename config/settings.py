@@ -80,7 +80,8 @@ INSTALLED_APPS = [
     "reports",
     "dashboard",
     "employees",
-    "whatsapp"
+    "whatsapp",
+    "website",
 ]
 
 MIDDLEWARE = [
@@ -206,6 +207,9 @@ WHATSAPP_AUTO_SEND_ENQUIRY_TELECALLER_UPDATE = _env_bool(
 )
 WHATSAPP_BULK_REASSIGN_AUTO_SEND_LIMIT = int(
     os.getenv("WHATSAPP_BULK_REASSIGN_AUTO_SEND_LIMIT", "15")
+)
+WHATSAPP_AUTO_SEND_WEBSITE_ENQUIRY_ALERT = _env_bool(
+    "WHATSAPP_AUTO_SEND_WEBSITE_ENQUIRY_ALERT", False
 )
 
 WHATSAPP_META_PHONE_NUMBER_ID = os.getenv("WHATSAPP_META_PHONE_NUMBER_ID", "")

@@ -1,0 +1,13 @@
+from django.urls import path
+
+from . import views
+
+app_name = "website"
+
+urlpatterns = [
+    path("", views.HomeView.as_view(), name="home"),
+    path("programs/", views.ProgramCatalogView.as_view(), name="catalog"),
+    path("enquiry/submit/", views.PublicEnquirySubmitView.as_view(), name="enquiry_submit"),
+    path("syllabus/unlock/", views.SyllabusUnlockView.as_view(), name="syllabus_unlock"),
+    path("syllabus/download/<str:token>/", views.SyllabusDownloadView.as_view(), name="syllabus_download"),
+]

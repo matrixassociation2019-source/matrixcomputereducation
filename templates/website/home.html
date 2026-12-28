@@ -1,0 +1,153 @@
+{% extends "website/base_public.html" %}
+{% load static %}
+
+{% block extra_css %}
+  <link rel="stylesheet" href="{% static 'website/css/home.css' %}">
+{% endblock %}
+
+{% block content %}
+<!-- 1. Hero Banner -->
+<section class="hero-section" id="home">
+  <div class="container hero-grid">
+    <div>
+      {% if site.hero_badge %}
+        <span class="hero-badge">{{ site.hero_badge }}</span>
+      {% endif %}
+      <h1 class="hero-title">{{ site.hero_title }}</h1>
+      <p class="hero-subtitle">{{ site.hero_subtitle }}</p>
+      <div class="hero-cta-row">
+        <a href="#enquiry" class="pub-btn pub-btn-primary">{{ site.hero_cta_text }}</a>
+        <a href="{% url 'website:catalog' %}" class="pub-btn pub-btn-dark">Browse All Courses</a>
+        {% if site.whatsapp_number %}
+          <a href="https://wa.me/{{ site.whatsapp_number }}" target="_blank" rel="noopener" class="pub-btn pub-btn-outline">
+            Chat on WhatsApp
+          </a>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="hero-highlight-card">
+      <h3>Why Students Choose {{ site.institute_name }}</h3>
+      <ul class="hero-points">
+        <li>1-on-1 practical lab guidance with real projects</li>
+        <li>Flexible weekday & weekend batch timings</li>
+        <li>Structured career tracks from beginner to job-ready</li>
+        <li>Verified completion certificates & exam support</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 2. Key Numbers / Trust Strip -->
+<section class="stats-section">
+  <div class="container">
+    <div class="stats-grid">
+      {% for item in site.stats_list %}
+        <div class="stat-card">
+          <div class="stat-value">{{ item.value }}</div>
+          <div class="stat-label">{{ item.label }}</div>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<!-- 3. Featured Tech Courses (Strictly 3 Max + Career Category Pills) -->
+<section class="section-band" id="courses">
+  <div class="container">
+    <div class="section-header-row">
+      <div>
+        <h2 class="section-heading">Featured Tech Courses</h2>
+        <p class="section-sub">Pick a career track below or explore our top computer & IT programs.</p>
+      </div>
+      <a href="{% url 'website:catalog' %}" class="pub-btn pub-btn-dark">View All Courses →</a>
+    </div>
+
+    {% if categories %}
+      <div class="category-pills">
+        <a href="{% url 'website:catalog' %}" class="cat-pill is-active">All Tracks</a>
+        {% for cat in categories %}
+          <a href="{% url 'website:catalog' %}?category={{ cat.slug }}" class="cat-pill">
+            {{ cat.name }}<span class="cat-pill-count">({{ cat.course_count }})</span>
+          </a>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% if featured_courses %}
+      <div class="courses-grid">
+        {% for course in featured_courses %}
+          {% include "website/partials/course_card.html" with course=course %}
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state-box">
+        Add categories & courses in <strong>Admin → Website → Public Courses</strong> to display your top 3 featured courses here.
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+<!-- 4. Public Enquiry Form (Saves to MIS + Auto Manager WhatsApp) -->
+<section class="section-band section-band-alt" id="enquiry">
+  <div class="container enquiry-layout">
+    <div>
+      <h2 class="section-heading">Request Course Details & Free Counselling</h2>
+      <p class="section-sub">
+        Not sure which course fits your career goal? Leave your contact details and our team will guide you on syllabus, fees, and batch timings.
+      </p>
+      <ul class="enquiry-info-list">
+        <li>Free 1-on-1 career guidance session at our center</li>
+        <li>Clear roadmap from beginner to job-ready portfolio</li>
+        <li>Flexible batch options for school, college & working learners</li>
+      </ul>
+    </div>
+
+    <div class="enquiry-card">
+      <div id="public-enquiry-feedback" class="pub-form-feedback" role="alert"></div>
+
+      <form id="public-enquiry-form" method="post" action="{% url 'website:enquiry_submit' %}">
+        {% csrf_token %}
+        {{ enquiry_form.website_url }}
+
+        <div class="pub-form-grid">
+          <div class="pub-field">
+            <label class="pub-label" for="{{ enquiry_form.name.id_for_label }}">Full Name *</label>
+            {{ enquiry_form.name }}
+          </div>
+
+          <div class="pub-field">
+            <label class="pub-label" for="{{ enquiry_form.mobile_no.id_for_label }}">Mobile / WhatsApp *</label>
+            {{ enquiry_form.mobile_no }}
+          </div>
+
+          <div class="pub-field">
+            <label class="pub-label" for="{{ enquiry_form.course.id_for_label }}">Interested Course</label>
+            {{ enquiry_form.course }}
+          </div>
+
+          <div class="pub-field">
+            <label class="pub-label" for="{{ enquiry_form.preferred_center.id_for_label }}">Preferred Center</label>
+            {{ enquiry_form.preferred_center }}
+          </div>
+
+          <div class="pub-field pub-field-full">
+            <label class="pub-label" for="{{ enquiry_form.notes.id_for_label }}">Message / Preferred Batch</label>
+            {{ enquiry_form.notes }}
+          </div>
+        </div>
+
+        <button type="submit" id="public-enquiry-submit" class="pub-btn pub-btn-primary pub-submit-full">
+          Submit Enquiry
+        </button>
+      </form>
+    </div>
+  </div>
+</section>
+
+{% include "website/partials/syllabus_modal.html" %}
+{% endblock %}
+
+{% block extra_js %}
+  <script src="{% static 'website/js/website_leads.js' %}" defer></script>
+{% endblock %}

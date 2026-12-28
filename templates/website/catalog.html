@@ -1,0 +1,67 @@
+{% extends "website/base_public.html" %}
+{% load static %}
+
+{% block title %}
+  {% if active_category %}{{ active_category.name }} Courses{% else %}Computer & Tech Courses{% endif %} | {{ site.institute_name }}
+{% endblock %}
+
+{% block extra_css %}
+  <link rel="stylesheet" href="{% static 'website/css/home.css' %}">
+{% endblock %}
+
+{% block content %}
+<section class="section-band">
+  <div class="container">
+    <div class="section-header-row">
+      <div>
+        <h1 class="section-heading">
+          {% if active_category %}{{ active_category.name }}{% else %}Computer & Tech Courses{% endif %}
+        </h1>
+        <p class="section-sub">
+          Filter by career track, preview the first 3 modules, and unlock the complete Syllabus PDF in seconds.
+        </p>
+      </div>
+      <a href="{% url 'website:home' %}#enquiry" class="pub-btn pub-btn-primary">Need Career Guidance?</a>
+    </div>
+
+    <!-- Career Category Pills -->
+    <div class="category-pills">
+      <a href="{% url 'website:catalog' %}" class="cat-pill {% if not selected_slug %}is-active{% endif %}">
+        All Courses<span class="cat-pill-count">({{ total_published_count }})</span>
+      </a>
+      {% for cat in categories %}
+        <a
+          href="{% url 'website:catalog' %}?category={{ cat.slug }}"
+          class="cat-pill {% if selected_slug == cat.slug %}is-active{% endif %}"
+        >
+          {{ cat.name }}<span class="cat-pill-count">({{ cat.course_count }})</span>
+        </a>
+      {% endfor %}
+    </div>
+
+    {% if active_category and active_category.short_description %}
+      <div class="category-intro-banner">
+        <strong>{{ active_category.name }}:</strong> {{ active_category.short_description }}
+      </div>
+    {% endif %}
+
+    {% if courses %}
+      <div class="courses-grid">
+        {% for course in courses %}
+          {% include "website/partials/course_card.html" with course=course %}
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state-box">
+        No published courses found in this category yet.
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+{% include "website/partials/syllabus_modal.html" %}
+{% endblock %}
+
+{% block extra_js %}
+  <script src="{% static 'website/js/website_leads.js' %}" defer></script>
+{% endblock %}

@@ -1709,3 +1709,98 @@ def sync_meta_template_statuses():
         )
 
     return summary
+
+def send_website_enquiry_manager_alert(
+    enquiry,
+    *,
+    site_settings=None,
+    trigger_label: str = "Website Enquiry",
+    requested_course_name: str = "",
+) -> dict | None:
+    """
+    Silently sends a WhatsApp Cloud API alert to the configured Manager whenever
+    a student/parent submits a public enquiry or unlocks a course syllabus PDF.
+    """
+    if get_provider() != "meta_cloud_api":
+        return None
+    if not getattr(settings, "WHATSAPP_AUTO_SEND_WEBSITE_ENQUIRY_ALERT", False):
+        return None
+    if not enquiry:
+        return None
+
+    if site_settings is not None and not getattr(site_settings, "send_whatsapp_alert_to_manager", True):
+        return None
+
+    target_manager = getattr(site_settings, "alert_manager", None) if site_settings else None
+    raw_phone = get_user_phone(target_manager) if target_manager else ""
+
+    if not normalize_phone(raw_phone) and site_settings:
+        raw_phone = getattr(site_settings, "fallback_manager_whatsapp", "") or ""
+
+    if not normalize_phone(raw_phone):
+        fallback_mgr = (
+            User.objects.filter(groups__name=RoleChoices.MANAGER, is_active=True)
+            .select_related("employee_profile")
+            .order_by("pk")
+            .first()
+        )
+        if fallback_mgr:
+            target_manager = fallback_mgr
+            raw_phone = get_user_phone(fallback_mgr)
+
+    mgr_phone = normalize_phone(raw_phone)
+    if not mgr_phone:
+        return None
+
+    mgr_name = get_user_display_name(target_manager) if target_manager else "Manager"
+    institute_name = getattr(settings, "WHATSAPP_INSTITUTE_NAME", "Matrix Computer Education")
+
+    courses_str = (
+        requested_course_name.strip()
+        or ", ".join(c.name for c in enquiry.interested_courses.all())
+        or "General Counselling"
+    )
+    center_name = enquiry.preferred_center.name if enquiry.preferred_center else "Any Center"
+    clean_note = (enquiry.notes or "").strip().splitlines()[-1] if enquiry.notes else "—"
+
+    context = {
+        "institute_name": institute_name,
+        "manager_name": mgr_name,
+        "trigger_label": trigger_label,
+        "enquiry_name": enquiry.name,
+        "enquiry_mobile": enquiry.mobile_no,
+        "courses": courses_str,
+        "center_name": center_name,
+        "notes": clean_note[:250],
+        "date": timezone.localtime().strftime("%d %b %Y, %I:%M %p"),
+    }
+
+    ensure_default_templates()
+    tpl = WhatsAppTemplate.objects.filter(
+        event_code="WEBSITE_ENQUIRY_ALERT", is_active=True
+    ).first()
+
+    if tpl:
+        body = render_template_body(tpl.body, context)
+    else:
+        body = (
+            f"New {trigger_label} on {institute_name} Website\n"
+            f"Name: {context['enquiry_name']}\n"
+            f"Mobile: {context['enquiry_mobile']}\n"
+            f"Course: {context['courses']}\n"
+            f"Center: {context['center_name']}\n"
+            f"Time: {context['date']}"
+        )
+
+    return dispatch_whatsapp(
+        event_code="WEBSITE_ENQUIRY_ALERT",
+        recipient_phone=mgr_phone,
+        recipient_name=mgr_name,
+        recipient_type=RecipientType.MANAGER,
+        message_text=body,
+        sent_by=None,
+        template=tpl,
+        target_user=target_manager,
+        reference_key=f"web_enquiry:{enquiry.pk}:{timezone.localdate().isoformat()}",
+        template_context=context,
+    )

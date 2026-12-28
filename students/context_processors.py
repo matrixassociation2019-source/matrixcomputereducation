@@ -48,6 +48,9 @@ def manager_pending_approvals(request):
     Provides live pending approval counts for navbar badges.
     Runs 0 DB queries for non-Manager / non-Course-Manager users and /admin/ pages.
     """
+    user = getattr(request, "user", None)
+    if not user or not user.is_authenticated or request.path.startswith("/admin/"):
+        return {}
     empty = {
         "nav_pending": {
             "batch_transfers": 0,

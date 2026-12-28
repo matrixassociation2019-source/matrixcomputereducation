@@ -1,0 +1,116 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}{{ site.institute_name }}{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'website/css/public_base.css' %}">
+  {% block extra_css %}{% endblock %}
+</head>
+<body>
+  {% if site.announcement_enabled and site.announcement_text %}
+    <div class="announcement-bar">
+      <span>UPDATE</span> {{ site.announcement_text }}
+    </div>
+  {% endif %}
+
+  <header class="pub-nav">
+    <div class="container pub-nav-inner">
+      <a href="{% url 'website:home' %}" class="brand-logo" aria-label="{{ site.institute_name }}">
+        <img src="{% static 'images/matrix.png' %}" alt="{{ site.institute_name }} Logo">
+      </a>
+
+      <nav class="nav-links" id="pub-nav-links">
+        <a href="{% url 'website:home' %}">Home</a>
+        <a href="{% url 'website:catalog' %}">Courses</a>
+        <a href="{% url 'website:home' %}#enquiry">Enquire</a>
+        <a href="#contact">Contact</a>
+      </nav>
+
+      <div class="nav-actions">
+        {% if request.user.is_authenticated %}
+          <a href="{% url 'dashboard' %}" class="pub-btn pub-btn-outline">MIS Dashboard</a>
+        {% else %}
+          <a href="{% url 'accounts:login' %}" class="pub-btn pub-btn-outline">Staff Login</a>
+        {% endif %}
+        <a href="#enquiry" class="pub-btn pub-btn-primary">{{ site.hero_cta_text }}</a>
+      </div>
+
+      <button
+        type="button"
+        class="menu-toggle"
+        id="pub-menu-toggle"
+        aria-label="Toggle menu"
+        aria-expanded="false"
+      >☰</button>
+    </div>
+  </header>
+
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="pub-footer" id="contact">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <div class="footer-logo-wrap">
+            <img src="{% static 'images/matrix.png' %}" alt="{{ site.institute_name }}">
+          </div>
+          <p class="footer-tagline">{{ site.tagline }}</p>
+        </div>
+
+        <div>
+          <div class="footer-title">Quick Links</div>
+          <ul class="footer-list">
+            <li><a href="#home">Home</a></li>
+            <li><a href="#courses">Courses</a></li>
+            <li><a href="#enquiry">Book Free Counselling</a></li>
+            <li>
+              {% if request.user.is_authenticated %}
+                <a href="{% url 'dashboard' %}">Open MIS Dashboard</a>
+              {% else %}
+                <a href="{% url 'accounts:login' %}">Staff Portal Login</a>
+              {% endif %}
+            </li>
+          </ul>
+        </div>
+
+        <div>
+          <div class="footer-title">Contact Us</div>
+          <ul class="footer-list">
+            <li>
+              <strong>Phone:</strong>
+              <a href="tel:{{ site.phone_primary }}">{{ site.phone_primary }}</a>
+              {% if site.phone_secondary %}
+                / <a href="tel:{{ site.phone_secondary }}">{{ site.phone_secondary }}</a>
+              {% endif %}
+            </li>
+            {% if site.email %}
+              <li><strong>Email:</strong> <a href="mailto:{{ site.email }}">{{ site.email }}</a></li>
+            {% endif %}
+            <li><strong>Address:</strong> {{ site.address }}</li>
+            <li><strong>Timings:</strong> {{ site.timings }}</li>
+            {% if site.google_maps_url %}
+              <li>
+                <a href="{{ site.google_maps_url }}" target="_blank" rel="noopener" class="footer-map-link">
+                  View on Google Maps →
+                </a>
+              </li>
+            {% endif %}
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>© {% now "Y" %} {{ site.institute_name }}. All rights reserved.</span>
+        <span>Built for practical tech careers.</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="{% static 'website/js/public_base.js' %}" defer></script>
+  {% block extra_js %}{% endblock %}
+</body>
+</html>
