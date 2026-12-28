@@ -268,3 +268,47 @@ img {
   background: var(--brand-red);
   border-radius: 2px;
 }
+
+/* Footer Social Links (Instagram & YouTube) */
+.footer-social-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 16px;
+}
+.footer-social-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--white);
+  background: #1F1F1F;
+  border: 1px solid #333333;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.footer-social-btn:hover {
+  color: var(--white);
+  transform: translateY(-1px);
+}
+
+.footer-social-ig:hover {
+  background: #E1306C;
+  border-color: #E1306C;
+}
+
+.footer-social-yt:hover {
+  background: var(--brand-red);
+  border-color: var(--brand-red);
+}
+
+.footer-social-icon {
+  width: 17px;
+  height: 17px;
+  fill: currentColor;
+  flex-shrink: 0;
+}
