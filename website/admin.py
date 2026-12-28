@@ -1,6 +1,7 @@
 from django.contrib import admin
 from django.db.models import Count, Q
 from .models import (
+    GalleryItem,
     PublicCourse,
     PublicCourseCategory,
     PublicCourseModule,
@@ -198,3 +199,46 @@ class StudentTestimonialAdmin(admin.ModelAdmin):
             },
         ),
     )
+
+@admin.register(GalleryItem)
+class GalleryItemAdmin(admin.ModelAdmin):
+    list_display = (
+        "title",
+        "category",
+        "event_date",
+        "has_photo",
+        "is_published",
+        "is_featured_on_home",
+        "display_order",
+    )
+    list_filter = ("category", "is_published", "is_featured_on_home")
+    list_editable = ("is_published", "is_featured_on_home", "display_order")
+    search_fields = ("title", "description")
+    fieldsets = (
+        (
+            "Photo Details",
+            {
+                "fields": (
+                    "title",
+                    ("category", "event_date"),
+                    "description",
+                )
+            },
+        ),
+        (
+            "Photo Source (Cloudinary URL Recommended on Render)",
+            {
+                "fields": ("image_url", "image"),
+            },
+        ),
+        (
+            "Website Visibility",
+            {
+                "fields": (("is_published", "is_featured_on_home", "display_order"),),
+            },
+        ),
+    )
+
+    @admin.display(boolean=True, description="Photo Ready")
+    def has_photo(self, obj):
+        return bool(obj.photo_src)

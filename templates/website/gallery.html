@@ -1,0 +1,64 @@
+{% extends "website/base_public.html" %}
+{% load static %}
+
+{% block title %}Campus, Lab & Seminar Gallery | {{ site.institute_name }}{% endblock %}
+
+{% block extra_css %}
+  <link rel="stylesheet" href="{% static 'website/css/home.css' %}">
+  <link rel="stylesheet" href="{% static 'website/css/gallery.css' %}">
+{% endblock %}
+
+{% block content %}
+<section class="gallery-hero">
+  <div class="container gallery-hero-row">
+    <div>
+      <span class="hero-badge">Life at Matrix</span>
+      <h1 class="section-heading">Campus, Labs & Seminars</h1>
+      <p class="section-sub">
+        Inside our practical computer labs, student project demos, and school & college tech workshops.
+      </p>
+    </div>
+    <a href="{% url 'website:home' %}#enquiry" class="pub-btn pub-btn-primary">
+      Visit Our Center →
+    </a>
+  </div>
+</section>
+
+<section class="section-band">
+  <div class="container">
+    {% if gallery_categories %}
+      <div class="category-pills">
+        <button type="button" class="cat-pill is-active js-gallery-filter" data-gallery-category="all">
+          All Photos<span class="cat-pill-count">({{ total_photos }})</span>
+        </button>
+        {% for cat in gallery_categories %}
+          <button type="button" class="cat-pill js-gallery-filter" data-gallery-category="{{ cat.code }}">
+            {{ cat.label }}<span class="cat-pill-count">({{ cat.count }})</span>
+          </button>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% if gallery_items %}
+      <div class="gallery-grid">
+        {% for item in gallery_items %}
+          {% include "website/partials/gallery_card.html" with item=item %}
+        {% endfor %}
+      </div>
+      <div id="gallery-filter-empty" class="empty-state-box" hidden>
+        No photos found in this category yet.
+      </div>
+    {% else %}
+      <div class="empty-state-box">
+        Upload campus, lab, or seminar photos under <strong>Admin → Website → Gallery Photos</strong> to display them here.
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+{% include "website/partials/gallery_lightbox.html" %}
+{% endblock %}
+
+{% block extra_js %}
+  <script src="{% static 'website/js/gallery.js' %}" defer></script>
+{% endblock %}

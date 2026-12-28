@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
 from django.core.validators import FileExtensionValidator
+from django.core.exceptions import ValidationError
 from django.utils.text import slugify
 from courses.models import Course
 from accounts.models import RoleChoices
@@ -371,3 +372,77 @@ class StudentTestimonial(models.Model):
     def stars_pattern(self) -> list[bool]:
         """Returns a 5-item list of booleans for clean template rendering."""
         return [i < self.rating for i in range(5)]
+
+class GalleryItem(models.Model):
+    """
+    Campus, lab, seminar, and student project photos for the public website.
+    Supports Cloudinary/external image URLs (recommended on Render) or local uploads.
+    """
+    class Category(models.TextChoices):
+        LAB = "LAB", "Computer Lab & Classes"
+        SEMINAR = "SEMINAR", "School & College Seminars"
+        PROJECTS = "PROJECTS", "Student Projects & Demos"
+        EVENTS = "EVENTS", "Events & Certificates"
+
+    title = models.CharField(
+        max_length=140,
+        help_text="Short photo title (e.g., Web Dev Practical Batch, Dahisar College Seminar).",
+    )
+    category = models.CharField(
+        max_length=20,
+        choices=Category.choices,
+        default=Category.LAB,
+    )
+    description = models.CharField(
+        max_length=240,
+        blank=True,
+        help_text="Optional 1-line caption displayed when the photo is opened full-screen.",
+    )
+    event_date = models.DateField(
+        null=True,
+        blank=True,
+        help_text="Optional date of the seminar, batch, or event.",
+    )
+
+    image = models.FileField(
+        upload_to="website/gallery/",
+        blank=True,
+        null=True,
+        validators=[FileExtensionValidator(allowed_extensions=["jpg", "jpeg", "png", "webp"])],
+        help_text="Optional local photo upload (JPG/PNG/WebP).",
+    )
+    image_url = models.URLField(
+        blank=True,
+        default="",
+        help_text="External photo URL (e.g., Cloudinary — persists across Render redeploys).",
+    )
+
+    is_published = models.BooleanField(default=True)
+    is_featured_on_home = models.BooleanField(
+        default=False,
+        help_text="Feature on the homepage (maximum 6 gallery photos shown on homepage).",
+    )
+    display_order = models.PositiveSmallIntegerField(default=10)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["display_order", "-event_date", "-created_at"]
+        verbose_name = "Gallery Photo"
+        verbose_name_plural = "Gallery Photos"
+
+    def clean(self):
+        super().clean()
+        if not self.image and not (self.image_url or "").strip():
+            raise ValidationError("Provide either an External Image URL or upload a local Image file.")
+
+    def __str__(self):
+        return f"{self.title} ({self.get_category_display()})"
+
+    @property
+    def photo_src(self) -> str:
+        if self.image_url:
+            return self.image_url
+        if self.image:
+            return self.image.url
+        return ""

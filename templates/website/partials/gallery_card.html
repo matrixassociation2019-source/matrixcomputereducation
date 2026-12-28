@@ -1,0 +1,33 @@
+<article class="gallery-card js-gallery-card" data-category="{{ item.category }}">
+  <button
+    type="button"
+    class="gallery-thumb-btn js-gallery-open"
+    data-src="{{ item.photo_src }}"
+    data-title="{{ item.title }}"
+    data-desc="{{ item.description }}"
+    data-category-label="{{ item.get_category_display }}"
+    data-date="{% if item.event_date %}{{ item.event_date|date:'M Y' }}{% endif %}"
+    aria-label="View {{ item.title }}"
+  >
+    <img
+      src="{{ item.photo_src }}"
+      alt="{{ item.title }}"
+      class="gallery-thumb-img"
+      loading="lazy"
+    >
+    <span class="gallery-cat-chip">{{ item.get_category_display }}</span>
+    <span class="gallery-zoom-hint">View Photo</span>
+  </button>
+
+  <div class="gallery-card-body">
+    <div class="gallery-card-meta">
+      <h3 class="gallery-card-title">{{ item.title }}</h3>
+      {% if item.event_date %}
+        <span class="gallery-card-date">{{ item.event_date|date:"M Y" }}</span>
+      {% endif %}
+    </div>
+    {% if item.description %}
+      <p class="gallery-card-desc">{{ item.description }}</p>
+    {% endif %}
+  </div>
+</article>

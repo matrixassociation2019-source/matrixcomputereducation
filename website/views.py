@@ -11,7 +11,11 @@ from enquiries.models import Enquiry, OnlinePlatform
 from whatsapp.services import send_website_enquiry_manager_alert
 
 from .forms import PublicEnquiryForm, QuickSyllabusUnlockForm
-from .models import PublicCourse, PublicCourseCategory, SiteSettings, StudentTestimonial
+from .models import (
+    PublicCourse, PublicCourseCategory,
+    SiteSettings, StudentTestimonial,
+    GalleryItem,
+    )
 
 _SYLLABUS_SIGNER = TimestampSigner(salt="matrix-syllabus-pdf-v1")
 
@@ -116,6 +120,13 @@ def _published_testimonials_qs():
         .order_by("display_order", "-created_at")
     )
 
+def _published_gallery_qs():
+    return (
+        GalleryItem.objects.filter(is_published=True)
+        .filter(Q(image_url__gt="") | Q(image__gt=""))
+        .order_by("display_order", "-event_date", "-created_at")
+    )
+
 class HomeView(View):
     template_name = "website/home.html"
 
@@ -138,6 +149,14 @@ class HomeView(View):
             extras = list(testimonials_qs.exclude(pk__in=used_ids)[: 3 - len(featured_testimonials)])
             featured_testimonials.extend(extras)
 
+        # gallery 6 featured photos
+        gallery_qs = _published_gallery_qs()
+        featured_gallery = list(gallery_qs.filter(is_featured_on_home=True)[:6])
+        if len(featured_gallery) < 6:
+            used_gallery_ids = [g.pk for g in featured_gallery]
+            extras = list(gallery_qs.exclude(pk__in=used_gallery_ids)[: 6 - len(featured_gallery)])
+            featured_gallery.extend(extras)
+
         return render(
             request,
             self.template_name,
@@ -149,6 +168,8 @@ class HomeView(View):
                 "categories": list(_active_categories_qs()),
                 "enquiry_form": PublicEnquiryForm(),
                 "syllabus_form": QuickSyllabusUnlockForm(),
+                "featured_gallery": featured_gallery,
+                "total_gallery_count": gallery_qs.count(),
             },
         )
 
@@ -333,5 +354,35 @@ class StudentStoriesView(View):
                 "course_filters": course_filters,
                 "avg_rating": avg_rating,
                 "total_reviews": stats["total"] or 0,
+            },
+        )
+
+class GalleryView(View):
+    """Dedicated public Campus, Lab & Seminar Photo Gallery with category filters."""
+    template_name = "website/gallery.html"
+
+    def get(self, request):
+        site_settings = SiteSettings.get_solo()
+        items = list(_published_gallery_qs())
+
+        # Count photos per category so only non-empty filter pills appear
+        counts = {}
+        for item in items:
+            counts[item.category] = counts.get(item.category, 0) + 1
+
+        gallery_categories = [
+            {"code": code, "label": label, "count": counts[code]}
+            for code, label in GalleryItem.Category.choices
+            if counts.get(code)
+        ]
+
+        return render(
+            request,
+            self.template_name,
+            {
+                "site": site_settings,
+                "gallery_items": items,
+                "gallery_categories": gallery_categories,
+                "total_photos": len(items),
             },
         )

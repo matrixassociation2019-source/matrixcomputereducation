@@ -4,6 +4,7 @@
 {% block extra_css %}
   <link rel="stylesheet" href="{% static 'website/css/home.css' %}">
   <link rel="stylesheet" href="{% static 'website/css/testimonials.css' %}">
+  <link rel="stylesheet" href="{% static 'website/css/gallery.css' %}">
 {% endblock %}
 
 {% block content %}
@@ -112,7 +113,30 @@
 </section>
 {% endif %}
 
-<!-- 5. Public Enquiry Form (Saves to MIS + Auto Manager WhatsApp) -->
+<!-- 5. Campus, Lab & Seminar Gallery Preview (Max 6 Photos) -->
+{% if featured_gallery %}
+<section class="section-band" id="gallery">
+  <div class="container">
+    <div class="section-header-row">
+      <div>
+        <h2 class="section-heading">Inside Our Labs & Seminars</h2>
+        <p class="section-sub">A look at hands-on batch sessions, student project demos, and college workshops.</p>
+      </div>
+      <a href="{% url 'website:gallery' %}" class="pub-btn pub-btn-outline">
+        Full Gallery ({{ total_gallery_count }}) →
+      </a>
+    </div>
+
+    <div class="gallery-grid">
+      {% for item in featured_gallery %}
+        {% include "website/partials/gallery_card.html" with item=item %}
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<!-- 6. Public Enquiry Form (Saves to MIS + Auto Manager WhatsApp) -->
 <section class="section-band section-band-alt" id="enquiry">
   <div class="container enquiry-layout">
     <div>
@@ -170,9 +194,12 @@
 </section>
 
 {% include "website/partials/syllabus_modal.html" %}
+{% include "website/partials/syllabus_modal.html" %}
+{% include "website/partials/gallery_lightbox.html" %}
 {% endblock %}
 
 {% block extra_js %}
   <script src="{% static 'website/js/website_leads.js' %}" defer></script>
   <script src="{% static 'website/js/testimonials.js' %}" defer></script>
+  <script src="{% static 'website/js/gallery.js' %}" defer></script>
 {% endblock %}
