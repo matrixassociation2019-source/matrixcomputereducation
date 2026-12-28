@@ -2,12 +2,15 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 
 from django.apps import apps
+from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Count, Q, Sum
 from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 from django.views.generic import TemplateView
 
+from accounts.mixins import RoleRequiredMixin
+from accounts.models import FeeChangeRequest, RoleChoices, User
 from attendance.models import Attendance, StaffShift, StaffTimeLog
 from centers.models import Center
 from certificates.models import Certificate
@@ -15,17 +18,17 @@ from courses.models import Course
 from employees.models import Employee
 from exams.models import ExamSession, StudentExam, TrainerFeeHandover
 from reports.utils import get_installment_meta
-from whatsapp.models import WhatsAppLog
-from accounts.mixins import RoleRequiredMixin
-from accounts.models import FeeChangeRequest, RoleChoices, User
 from students.models import (
     BatchTransferRequest,
     CourseExtensionRequest,
     Installment,
     InstallmentSchedule,
     Student,
+    StudentActivity,
     StudentCourse,
 )
+from whatsapp.models import WhatsAppLog
+
 
 def _safe_url(*url_names, query=""):
     """Resolves the first matching Django URL name, returning '' if none exist."""
@@ -39,7 +42,7 @@ def _safe_url(*url_names, query=""):
 
 
 def _safe_pending_model_count(app_label, model_name, status_values=("PENDING",)):
-    """Counts pending records on optional workflow models without raising ImportError."""
+    """Counts pending records on optional workflow models without raising LookupError."""
     try:
         model = apps.get_model(app_label, model_name)
     except LookupError:
@@ -49,12 +52,39 @@ def _safe_pending_model_count(app_label, model_name, status_values=("PENDING",))
     return model.objects.filter(status__in=status_values).count()
 
 
+def _format_inr(amount: Decimal) -> str:
+    """Formats a Decimal using Indian Rupee grouping (e.g. 125000 -> ₹1,25,000)."""
+    whole = int(round(amount or Decimal("0")))
+    sign = "-" if whole < 0 else ""
+    digits = str(abs(whole))
+    if len(digits) <= 3:
+        return f"{sign}₹{digits}"
+    last3 = digits[-3:]
+    rest = digits[:-3]
+    parts = []
+    while len(rest) > 2:
+        parts.append(rest[-2:])
+        rest = rest[:-2]
+    if rest:
+        parts.append(rest)
+    return f"{sign}₹{','.join(reversed(parts))},{last3}"
+
+
+def _day_start_dt(target_date):
+    """Returns midnight datetime for target_date (aware when USE_TZ=True, naive otherwise)."""
+    dt = datetime.combine(target_date, datetime.min.time())
+    if getattr(settings, "USE_TZ", True):
+        return timezone.make_aware(dt, timezone.get_current_timezone())
+    return dt
+
+
 class DashboardView(LoginRequiredMixin, TemplateView):
     """
-    Role-aware 4-zone Command Center:
+    Role-aware Command Center:
     - Zone 1: Greeting, today's date, Duty Check-In/Out, and top quick actions
     - Zone 2: Today's Pulse (4 clickable live KPI cards)
-    - Zone 3: Needs Attention Today (merged attendance, cash watchlist, approvals, exam/cert desk)
+    - Manager Table: Counsellor Performance (New Admissions, Course Upgradations & Fee Collection)
+    - Zone 3: Needs Attention Today (attendance, cash watchlist, approvals, exam/cert desk)
     - Zone 4: Live Workspace Modules grid
     """
     template_name = "dashboard.html"
@@ -73,7 +103,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         is_course_manager = getattr(user, "is_course_manager", False)
         is_telecaller = getattr(user, "is_telecaller", False)
 
-        # Zone 1: Duty Check-In Strip (with smart primary/shift center auto-selection) & Quick Actions
+        # Zone 1: Duty Check-In Strip & Quick Actions
         my_punch = self._build_my_punch(user, today)
         quick_actions = self._build_quick_actions(
             is_manager, is_counsellor, is_trainer, is_exam_manager, is_batch_manager
@@ -100,6 +130,11 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         exam_cert_desk = (
             self._build_exam_and_cert_desk(user, today, is_manager, is_exam_manager, is_trainer)
             if (is_manager or is_exam_manager or is_trainer)
+            else None
+        )
+        counsellor_perf = (
+            self._build_counsellor_performance(today)
+            if is_manager
             else None
         )
 
@@ -140,6 +175,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             "my_punch": my_punch,
             "quick_actions": quick_actions,
             "pulse_kpis": pulse_kpis,
+            "counsellor_perf": counsellor_perf,
             "att_summary": att_summary,
             "finance_today": finance_today,
             "course_alerts": course_alerts,
@@ -180,11 +216,10 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             .order_by("in_time")
         )
         open_session = next((s for s in reversed(sessions) if s.in_time and not s.out_time), None)
-        total_mins = sum(s.duration_minutes for s in sessions)
+        total_mins = sum((s.duration_minutes or 0) for s in sessions)
         hrs, rem = divmod(total_mins, 60)
         total_display = f"{hrs}h {rem}m" if hrs else f"{rem}m"
 
-        # 1. Gather employee's active centers (primary_center -> assigned_centers -> active shift centers)
         emp = (
             Employee.objects.filter(user=user)
             .select_related("primary_center")
@@ -216,12 +251,16 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         if not centers:
             centers = list(Center.objects.filter(is_active=True).order_by("name"))
 
-        # 2. Pick best default center: active/upcoming shift center -> primary_center -> single center
         default_center = None
         now_dt = datetime.combine(today, now_time)
         valid_center_ids = {c.pk for c in centers}
         for sh in active_shifts:
-            if not sh.center or sh.center_id not in valid_center_ids:
+            if (
+                not sh.center
+                or sh.center_id not in valid_center_ids
+                or not sh.start_time
+                or not sh.end_time
+            ):
                 continue
             start_dt = datetime.combine(today, sh.start_time)
             end_dt = datetime.combine(today, sh.end_time)
@@ -244,14 +283,25 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             "allow_blank_center": not is_restricted_centers,
         }
 
-    def _build_quick_actions(self, is_manager, is_counsellor, is_trainer, is_exam_manager, is_batch_manager):
+    def _build_quick_actions(
+        self, is_manager, is_counsellor, is_trainer, is_exam_manager, is_batch_manager
+    ):
         actions = []
         if is_manager or is_counsellor:
-            adm_url = _safe_url("students:student_admit","students:student_create", "students:student_admission", "students:student_add")
+            adm_url = _safe_url(
+                "students:student_admit",
+                "students:student_create",
+                "students:student_admission",
+                "students:student_add",
+            )
             if adm_url:
                 actions.append({"label": "+ New Admission", "url": adm_url, "style": "btn-primary"})
         if is_trainer or is_batch_manager:
-            att_url = _safe_url("attendance:take_attendance", "attendance:roll_call", "attendance:mark_attendance")
+            att_url = _safe_url(
+                "attendance:take_attendance",
+                "attendance:roll_call",
+                "attendance:mark_attendance",
+            )
             if att_url:
                 actions.append({
                     "label": "Take Attendance",
@@ -275,11 +325,14 @@ class DashboardView(LoginRequiredMixin, TemplateView):
     def _build_attendance_today(self, user, today, is_manager, is_batch_manager):
         is_full_view = is_manager or is_batch_manager
 
-        active_qs = StudentCourse.objects.filter(
-            status="ACTIVE",
-            student__status="ACTIVE",
-        ).filter(Q(start_date__isnull=True) | Q(start_date__lte=today)).select_related("trainer")
-
+        active_qs = (
+            StudentCourse.objects.filter(
+                status=StudentCourse.Status.ACTIVE,
+                student__status=Student.Status.ACTIVE,
+            )
+            .filter(Q(start_date__isnull=True) | Q(start_date__lte=today))
+            .select_related("trainer")
+        )
         att_qs = Attendance.objects.filter(date=today).select_related("student_course")
 
         if not is_full_view:
@@ -373,7 +426,8 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         exam_today = exam_today_qs.aggregate(total=Sum("exam_fee"))["total"] or Decimal("0.00")
 
         overdue_qs = InstallmentSchedule.objects.exclude(status__in=["PAID", "CANCELLED"]).filter(
-            student__status="ACTIVE", due_date__lt=today
+            student__status=Student.Status.ACTIVE,
+            due_date__lt=today,
         )
         if not is_manager:
             overdue_qs = overdue_qs.filter(student__counsellor=user)
@@ -390,8 +444,154 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             "overdue_amount": overdue_agg["total"] or Decimal("0.00"),
         }
 
+    def _build_counsellor_performance(self, today):
+        """
+        Manager-only Counsellor Performance table:
+        - Rows: active COUNSELLOR group users only.
+        - Admissions: New Admissions (Student.joining_date) + Course Upgradations (StudentActivity COURSE_ADDED).
+        - Collections: Installment.amount only (Admission + Installment fees; excludes ₹250 Exam Fee),
+          attributed to the counsellor who originally admitted the student.
+        """
+        counsellors = list(
+            User.objects.filter(
+                groups__name=RoleChoices.COUNSELLOR,
+                is_active=True,
+            )
+            .distinct()
+            .order_by("first_name", "last_name", "username")
+        )
+        month_label = today.strftime("%B %Y")
+
+        if not counsellors:
+            return {
+                "month_label": month_label,
+                "rows": [],
+                "totals": None,
+            }
+
+        counsellor_ids = [c.pk for c in counsellors]
+        month_start = today.replace(day=1)
+        next_month_start = (month_start + timedelta(days=32)).replace(day=1)
+
+        today_start_dt = _day_start_dt(today)
+        tomorrow_start_dt = today_start_dt + timedelta(days=1)
+        month_start_dt = _day_start_dt(month_start)
+        next_month_start_dt = _day_start_dt(next_month_start)
+
+        # 1. New Admissions (non-dropped Student rows by joining_date)
+        adm_qs = (
+            Student.objects.filter(
+                counsellor_id__in=counsellor_ids,
+                joining_date__gte=month_start,
+                joining_date__lt=next_month_start,
+            )
+            .exclude(status=Student.Status.DROPPED)
+            .values("counsellor_id")
+            .annotate(
+                today_new=Count("id", filter=Q(joining_date=today)),
+                month_new=Count("id"),
+            )
+        )
+        adm_map = {r["counsellor_id"]: r for r in adm_qs}
+
+        # 2. Course Upgradations (StudentActivity COURSE_ADDED events)
+        upgrade_qs = (
+            StudentActivity.objects.filter(
+                event_type=StudentActivity.EventType.COURSE_ADDED,
+                student__counsellor_id__in=counsellor_ids,
+                created_at__gte=month_start_dt,
+                created_at__lt=next_month_start_dt,
+            )
+            .exclude(student__status=Student.Status.DROPPED)
+            .values("student__counsellor_id")
+            .annotate(
+                today_upgrades=Count(
+                    "id",
+                    filter=Q(created_at__gte=today_start_dt, created_at__lt=tomorrow_start_dt),
+                ),
+                month_upgrades=Count("id"),
+            )
+        )
+        upgrade_map = {r["student__counsellor_id"]: r for r in upgrade_qs}
+
+        # 3. Fee Collections (Installment only: Admission + Installment fees; excludes Exam Fee)
+        coll_qs = (
+            Installment.objects.filter(
+                student__counsellor_id__in=counsellor_ids,
+                payment_date__gte=month_start,
+                payment_date__lt=next_month_start,
+            )
+            .values("student__counsellor_id")
+            .annotate(
+                today_collection=Sum("amount", filter=Q(payment_date=today)),
+                month_collection=Sum("amount"),
+            )
+        )
+        coll_map = {r["student__counsellor_id"]: r for r in coll_qs}
+
+        rows = []
+        tot_today_new = 0
+        tot_month_new = 0
+        tot_today_upg = 0
+        tot_month_upg = 0
+        tot_today_coll = Decimal("0.00")
+        tot_month_coll = Decimal("0.00")
+
+        for c in counsellors:
+            adm = adm_map.get(c.pk, {})
+            upg = upgrade_map.get(c.pk, {})
+            coll = coll_map.get(c.pk, {})
+
+            today_new = adm.get("today_new") or 0
+            month_new = adm.get("month_new") or 0
+            today_upg = upg.get("today_upgrades") or 0
+            month_upg = upg.get("month_upgrades") or 0
+            today_coll = coll.get("today_collection") or Decimal("0.00")
+            month_coll = coll.get("month_collection") or Decimal("0.00")
+
+            tot_today_new += today_new
+            tot_month_new += month_new
+            tot_today_upg += today_upg
+            tot_month_upg += month_upg
+            tot_today_coll += today_coll
+            tot_month_coll += month_coll
+
+            display_name = c.get_full_name().strip() or c.username
+            rows.append({
+                "id": c.pk,
+                "name": display_name,
+                "username": c.username,
+                "today_new": today_new,
+                "month_new": month_new,
+                "today_upgrades": today_upg,
+                "month_upgrades": month_upg,
+                "today_collection": today_coll,
+                "today_collection_display": _format_inr(today_coll),
+                "month_collection": month_coll,
+                "month_collection_display": _format_inr(month_coll),
+            })
+
+        rows.sort(key=lambda r: (-r["month_collection"], -r["month_new"], r["name"].lower()))
+
+        totals = {
+            "today_new": tot_today_new,
+            "month_new": tot_month_new,
+            "today_upgrades": tot_today_upg,
+            "month_upgrades": tot_month_upg,
+            "today_collection": tot_today_coll,
+            "today_collection_display": _format_inr(tot_today_coll),
+            "month_collection": tot_month_coll,
+            "month_collection_display": _format_inr(tot_month_coll),
+        }
+
+        return {
+            "month_label": month_label,
+            "rows": rows,
+            "totals": totals,
+        }
+
     def _build_course_and_approval_alerts(
-            self, user, is_manager, is_counsellor, is_trainer, is_course_manager, is_batch_manager
+        self, user, is_manager, is_counsellor, is_trainer, is_course_manager, is_batch_manager
     ):
         today = timezone.localdate()
         sc_qs = StudentCourse.objects.all()
@@ -401,7 +601,8 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 role_q |= Q(student__counsellor=user)
             if is_trainer:
                 role_q |= Q(trainer=user)
-            sc_qs = sc_qs.filter(role_q).distinct()
+            if role_q:
+                sc_qs = sc_qs.filter(role_q).distinct()
 
         pending_start = sc_qs.filter(status=StudentCourse.Status.PENDING).count()
         on_hold = sc_qs.filter(status=StudentCourse.Status.ON_HOLD).count()
@@ -414,17 +615,17 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         ext_requests = 0
         if is_manager or is_course_manager:
             ext_requests = (
-                    _safe_pending_model_count("students", "CourseExtensionRequest")
-                    or _safe_pending_model_count("students", "DurationExtensionRequest")
+                _safe_pending_model_count("students", "CourseExtensionRequest")
+                or _safe_pending_model_count("students", "DurationExtensionRequest")
             )
 
         fee_change_requests = 0
         batch_transfer_requests = 0
         if is_manager:
             fee_change_requests = (
-                    _safe_pending_model_count("accounts", "FeeChangeRequest")
-                    or _safe_pending_model_count("students", "FeeChangeRequest")
-                    or _safe_pending_model_count("students", "StudentFeeChangeRequest")
+                _safe_pending_model_count("accounts", "FeeChangeRequest")
+                or _safe_pending_model_count("students", "FeeChangeRequest")
+                or _safe_pending_model_count("students", "StudentFeeChangeRequest")
             )
             batch_transfer_requests = _safe_pending_model_count("students", "BatchTransferRequest")
 
@@ -440,12 +641,16 @@ class DashboardView(LoginRequiredMixin, TemplateView):
     def _build_exam_and_cert_desk(self, user, today, is_manager, is_exam_manager, is_trainer):
         is_full_exam = is_manager or is_exam_manager
 
-        upcoming_qs = ExamSession.objects.filter(
-            status=ExamSession.Status.SCHEDULED, exam_date__gte=today
-        ).annotate(
-            reg_count=Count("student_exams", filter=~Q(student_exams__status=StudentExam.Status.CANCELLED))
-        ).order_by("exam_date", "start_time")
-
+        upcoming_qs = (
+            ExamSession.objects.filter(
+                status=ExamSession.Status.SCHEDULED,
+                exam_date__gte=today,
+            )
+            .annotate(
+                reg_count=Count("student_exams", filter=~Q(student_exams__status=StudentExam.Status.CANCELLED))
+            )
+            .order_by("exam_date", "start_time")
+        )
         if not is_full_exam and is_trainer:
             upcoming_qs = upcoming_qs.filter(assigned_trainer=user)
 
@@ -476,11 +681,11 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         trainers_holding_cash = 0
         if is_manager:
             taken_by_t = {
-                row["fee_collected_by"]: row["total"]
+                row["fee_collected_by"]: (row["total"] or Decimal("0.00"))
                 for row in taken_qs.values("fee_collected_by").annotate(total=Sum("exam_fee"))
             }
             given_by_t = {
-                row["trainer"]: row["total"]
+                row["trainer"]: (row["total"] or Decimal("0.00"))
                 for row in handover_qs.values("trainer").annotate(total=Sum("amount"))
             }
             per_trainer_pending = [
@@ -533,30 +738,84 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             cash_cnt = exam_cert_desk["trainers_holding_cash"] if exam_cert_desk else 0
             pending_mgr_actions = ext_cnt + fee_cnt + transfer_cnt + cash_cnt
 
-            if transfer_cnt > 0:
-                pending_url = _safe_url("students:batch_transfer_list", query="status=PENDING")
-            elif fee_cnt > 0:
-                pending_url = _safe_url("students:fee_change_list", "students:fee_change_requests",
-                                        "students:fee_request_list")
-            elif ext_cnt > 0:
-                pending_url = _safe_url("students:extension_list")
-            elif cash_cnt > 0:
-                pending_url = _safe_url("exams:fee_settlement")
-            else:
-                pending_url = (
-                        _safe_url("manager_actions", "dashboard:manager_actions")
-                        or _safe_url("students:batch_transfer_list")
+            pending_url = _safe_url("manager_actions", "dashboard:manager_actions")
+            if not pending_url:
+                if transfer_cnt > 0:
+                    pending_url = _safe_url("students:batch_transfer_list", query="status=PENDING")
+                elif fee_cnt > 0:
+                    pending_url = _safe_url(
+                        "students:fee_change_list",
+                        "students:fee_change_requests",
+                        "students:fee_request_list",
+                    )
+                elif ext_cnt > 0:
+                    pending_url = _safe_url("students:extension_list")
+                elif cash_cnt > 0:
+                    pending_url = _safe_url("exams:fee_settlement")
+                else:
+                    pending_url = (
+                        _safe_url("students:batch_transfer_list")
                         or _safe_url("students:extension_list")
                         or _safe_url("exams:fee_settlement")
-                )
+                    )
 
-        if is_counsellor and finance_today:
-            my_active = Student.objects.filter(counsellor=user, status="ACTIVE").count()
+            collected_today = finance_today["collected_today"] if finance_today else Decimal("0.00")
+            main_today = finance_today["main_today"] if finance_today else Decimal("0.00")
+            exam_today = finance_today["exam_today"] if finance_today else Decimal("0.00")
+            overdue_amount = finance_today["overdue_amount"] if finance_today else Decimal("0.00")
+            overdue_count = finance_today["overdue_count"] if finance_today else 0
+            overdue_students = finance_today["overdue_students"] if finance_today else 0
+
+            came_today = att_summary["came_today"] if att_summary else 0
+            active_students = att_summary["active_students"] if att_summary else 0
+            unmarked_students = att_summary["unmarked_students"] if att_summary else 0
+            absent_students = att_summary["absent"] if att_summary else 0
+
+            return [
+                {
+                    "label": "Today's Collections",
+                    "value": _format_inr(collected_today),
+                    "sub": f"Main {_format_inr(main_today)} • Exam {_format_inr(exam_today)}",
+                    "accent": "#059669",
+                    "url": _safe_url("reports:finance", query="preset=today"),
+                },
+                {
+                    "label": "Today's Attendance",
+                    "value": f"{came_today} / {active_students}",
+                    "sub": (
+                        "Sunday — Weekly Off"
+                        if is_sunday
+                        else f"Unmarked: {unmarked_students} • Absent: {absent_students}"
+                    ),
+                    "accent": "#dc2626" if (unmarked_students > 0 and not is_sunday) else "#2563eb",
+                    "url": _safe_url("reports:attendance_monitor"),
+                },
+                {
+                    "label": "Overdue Main Fees",
+                    "value": _format_inr(overdue_amount),
+                    "sub": f"{overdue_count} inst. • {overdue_students} student(s)",
+                    "accent": "#dc2626" if overdue_count > 0 else "#059669",
+                    "url": _safe_url("reports:overdue"),
+                },
+                {
+                    "label": "Pending Manager Actions",
+                    "value": str(pending_mgr_actions),
+                    "sub": f"Transfers: {transfer_cnt} • Fee: {fee_cnt} • Ext: {ext_cnt} • Cash: {cash_cnt}",
+                    "accent": "#d97706" if pending_mgr_actions > 0 else "#059669",
+                    "url": pending_url,
+                },
+            ]
+
+        if is_counsellor and finance_today and course_alerts:
+            my_active = Student.objects.filter(counsellor=user, status=Student.Status.ACTIVE).count()
             return [
                 {
                     "label": "My Collections Today",
-                    "value": f"₹{finance_today['collected_today']:,.0f}",
-                    "sub": f"Main ₹{finance_today['main_today']:,.0f} • Exam ₹{finance_today['exam_today']:,.0f}",
+                    "value": _format_inr(finance_today["collected_today"]),
+                    "sub": (
+                        f"Main {_format_inr(finance_today['main_today'])} • "
+                        f"Exam {_format_inr(finance_today['exam_today'])}"
+                    ),
                     "accent": "#059669",
                     "url": _safe_url("reports:finance", query="preset=today"),
                 },
@@ -569,7 +828,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 },
                 {
                     "label": "My Overdue Fees",
-                    "value": f"₹{finance_today['overdue_amount']:,.0f}",
+                    "value": _format_inr(finance_today["overdue_amount"]),
                     "sub": f"{finance_today['overdue_count']} overdue installment(s)",
                     "accent": "#dc2626" if finance_today["overdue_count"] > 0 else "#059669",
                     "url": _safe_url("reports:overdue"),
@@ -581,13 +840,6 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                     "accent": "#d97706",
                     "url": _safe_url("students:course_tracker"),
                 },
-                {
-                    "label": "Pending Manager Actions",
-                    "value": str(pending_mgr_actions),
-                    "sub": f"Transfers: {transfer_cnt} • Fee: {fee_cnt} • Ext: {ext_cnt} • Cash: {cash_cnt}",
-                    "accent": "#d97706" if pending_mgr_actions > 0 else "#059669",
-                    "url": pending_url,
-                }
             ]
 
         if is_trainer and att_summary and exam_cert_desk:
@@ -608,8 +860,11 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 },
                 {
                     "label": "Pending ₹250 Handover",
-                    "value": f"₹{exam_cert_desk['pending_with_trainers']:,.0f}",
-                    "sub": f"Taken ₹{exam_cert_desk['taken_total']:,.0f} • Given ₹{exam_cert_desk['given_total']:,.0f}",
+                    "value": _format_inr(exam_cert_desk["pending_with_trainers"]),
+                    "sub": (
+                        f"Taken {_format_inr(exam_cert_desk['taken_total'])} • "
+                        f"Given {_format_inr(exam_cert_desk['given_total'])}"
+                    ),
                     "accent": "#d97706" if exam_cert_desk["pending_with_trainers"] > 0 else "#059669",
                     "url": _safe_url("exams:fee_settlement"),
                 },
@@ -736,7 +991,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         cards = []
 
         if is_manager or is_counsellor or is_batch_manager or is_trainer:
-            st_qs = Student.objects.filter(status="ACTIVE")
+            st_qs = Student.objects.filter(status=Student.Status.ACTIVE)
             if not (is_manager or is_batch_manager):
                 role_q = Q()
                 if is_counsellor:
@@ -871,6 +1126,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
 
         return [c for c in cards if c["url"]]
 
+
 class ManagerActionsView(RoleRequiredMixin, TemplateView):
     """
     Unified Manager Actions Hub:
@@ -901,7 +1157,7 @@ class ManagerActionsView(RoleRequiredMixin, TemplateView):
             .order_by("created_at")
         )
 
-        # 2. Pending Fee Change Requests (batch-load linked Student objects cleanly)
+        # 2. Pending Fee Change Requests
         pending_fee_requests = list(
             FeeChangeRequest.objects.filter(status=FeeChangeRequest.Status.PENDING)
             .select_related("requested_by")
@@ -939,7 +1195,7 @@ class ManagerActionsView(RoleRequiredMixin, TemplateView):
             .annotate(total=Sum("exam_fee"), student_count=Count("id"))
         )
         given_map = {
-            row["trainer"]: row["total"] or Decimal("0.00")
+            row["trainer"]: (row["total"] or Decimal("0.00"))
             for row in TrainerFeeHandover.objects.values("trainer").annotate(total=Sum("amount"))
         }
 

@@ -1,0 +1,124 @@
+<section class="cp-section" aria-label="Counsellor Performance Summary">
+  <div class="cp-header">
+    <div>
+      <h2 class="cp-title">Counsellor Performance — Admissions & Fee Collection</h2>
+      <p class="cp-subtitle">
+        Attributed to admitting counsellor • Admission + Installment fees only (Exam fees excluded).
+      </p>
+    </div>
+
+    <div class="cp-header-actions">
+      <span class="cp-month-pill">{{ counsellor_perf.month_label }}</span>
+      {% if urls.reports_finance %}
+        <a href="{{ urls.reports_finance }}" class="btn btn-outline btn-sm">Full Finance Report →</a>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if counsellor_perf.rows %}
+    <div class="cp-table-wrap">
+      <table class="cp-table" id="js-counsellor-perf-table">
+        <thead>
+          <tr class="cp-group-row">
+            <th rowspan="2">
+              <button type="button" class="cp-sort-btn js-cp-sort" data-col-index="0" data-sort-type="text">
+                Counsellor <span class="cp-sort-indicator">⇅</span>
+              </button>
+            </th>
+            <th colspan="2" class="cp-group-adm">New Admissions</th>
+            <th colspan="2" class="cp-group-upg">Course Upgradations</th>
+            <th colspan="2" class="cp-group-coll">Fee Collection (Adm. + Inst.)</th>
+          </tr>
+          <tr class="cp-sub-row">
+            <th>
+              <button type="button" class="cp-sort-btn js-cp-sort" data-col-index="1" data-sort-type="num">
+                Today <span class="cp-sort-indicator">⇅</span>
+              </button>
+            </th>
+            <th>
+              <button type="button" class="cp-sort-btn js-cp-sort" data-col-index="2" data-sort-type="num">
+                This Month <span class="cp-sort-indicator">⇅</span>
+              </button>
+            </th>
+            <th>
+              <button type="button" class="cp-sort-btn js-cp-sort" data-col-index="3" data-sort-type="num">
+                Today <span class="cp-sort-indicator">⇅</span>
+              </button>
+            </th>
+            <th>
+              <button type="button" class="cp-sort-btn js-cp-sort" data-col-index="4" data-sort-type="num">
+                This Month <span class="cp-sort-indicator">⇅</span>
+              </button>
+            </th>
+            <th>
+              <button type="button" class="cp-sort-btn js-cp-sort" data-col-index="5" data-sort-type="num">
+                Today <span class="cp-sort-indicator">⇅</span>
+              </button>
+            </th>
+            <th>
+              <button type="button" class="cp-sort-btn is-sorted js-cp-sort" data-col-index="6" data-sort-type="num">
+                This Month <span class="cp-sort-indicator">▼</span>
+              </button>
+            </th>
+          </tr>
+        </thead>
+
+        <tbody>
+          {% for row in counsellor_perf.rows %}
+            <tr>
+              <td class="cp-name-cell" data-sort-value="{{ row.name }}">
+                <span class="cp-counsellor-name">{{ row.name }}</span>
+                {% if row.name != row.username %}
+                  <span class="cp-counsellor-user">@{{ row.username }}</span>
+                {% endif %}
+              </td>
+
+              <td data-sort-value="{{ row.today_new }}">
+                <span class="cp-num-badge {% if row.today_new %}cp-badge-adm{% else %}cp-badge-zero{% endif %}">
+                  {{ row.today_new }}
+                </span>
+              </td>
+              <td data-sort-value="{{ row.month_new }}">
+                <span class="cp-num-badge {% if row.month_new %}cp-badge-adm{% else %}cp-badge-zero{% endif %}">
+                  {{ row.month_new }}
+                </span>
+              </td>
+
+              <td data-sort-value="{{ row.today_upgrades }}">
+                <span class="cp-num-badge {% if row.today_upgrades %}cp-badge-upg{% else %}cp-badge-zero{% endif %}">
+                  {{ row.today_upgrades }}
+                </span>
+              </td>
+              <td data-sort-value="{{ row.month_upgrades }}">
+                <span class="cp-num-badge {% if row.month_upgrades %}cp-badge-upg{% else %}cp-badge-zero{% endif %}">
+                  {{ row.month_upgrades }}
+                </span>
+              </td>
+
+              <td class="{% if row.today_collection > 0 %}cp-amt-today{% else %}cp-amt-zero{% endif %}" data-sort-value="{{ row.today_collection }}">
+                {{ row.today_collection_display }}
+              </td>
+              <td class="{% if row.month_collection > 0 %}cp-amt-month{% else %}cp-amt-zero{% endif %}" data-sort-value="{{ row.month_collection }}">
+                {{ row.month_collection_display }}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+
+        <tfoot>
+          <tr>
+            <td>Total ({{ counsellor_perf.rows|length }})</td>
+            <td>{{ counsellor_perf.totals.today_new }}</td>
+            <td>{{ counsellor_perf.totals.month_new }}</td>
+            <td>{{ counsellor_perf.totals.today_upgrades }}</td>
+            <td>{{ counsellor_perf.totals.month_upgrades }}</td>
+            <td>{{ counsellor_perf.totals.today_collection_display }}</td>
+            <td>{{ counsellor_perf.totals.month_collection_display }}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  {% else %}
+    <div class="cp-empty">No active users found in the Counsellor group.</div>
+  {% endif %}
+</section>

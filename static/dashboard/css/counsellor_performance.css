@@ -1,0 +1,224 @@
+.cp-section {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-top: 4px solid #d32017;
+  border-radius: 10px;
+  padding: 18px 20px;
+  margin-bottom: 24px;
+}
+
+.cp-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.cp-title {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #111111;
+  margin: 0 0 3px;
+}
+
+.cp-subtitle {
+  font-size: 0.82rem;
+  color: #6b7280;
+  margin: 0;
+}
+
+.cp-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cp-month-pill {
+  background: #111111;
+  color: #ffffff;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.cp-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+}
+
+.cp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+  min-width: 720px;
+}
+
+.cp-table thead tr.cp-group-row th {
+  background: #111111;
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 8px 12px;
+  text-align: center;
+  border-right: 1px solid #262626;
+}
+
+.cp-table thead tr.cp-group-row th:first-child {
+  text-align: left;
+}
+
+.cp-table thead tr.cp-group-row th:last-child {
+  border-right: none;
+}
+
+.cp-group-adm {
+  border-bottom: 2px solid #2563eb;
+}
+
+.cp-group-upg {
+  border-bottom: 2px solid #d97706;
+}
+
+.cp-group-coll {
+  border-bottom: 2px solid #16a34a;
+}
+
+.cp-table thead tr.cp-sub-row th {
+  background: #f9fafb;
+  color: #374151;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 8px 12px;
+  text-align: right;
+  border-bottom: 1px solid #e5e7eb;
+  border-right: 1px solid #f3f4f6;
+  white-space: nowrap;
+}
+
+.cp-sort-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cp-sort-btn:hover {
+  color: #d32017;
+}
+
+.cp-sort-indicator {
+  font-size: 0.7rem;
+  color: #9ca3af;
+}
+
+.cp-sort-btn.is-sorted .cp-sort-indicator {
+  color: #d32017;
+}
+
+.cp-table tbody td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #f3f4f6;
+  text-align: right;
+  color: #1f2937;
+  vertical-align: middle;
+}
+
+.cp-table tbody tr:hover {
+  background: #fef2f2;
+}
+
+.cp-table tbody td.cp-name-cell {
+  text-align: left;
+}
+
+.cp-counsellor-name {
+  font-weight: 700;
+  color: #111111;
+}
+
+.cp-counsellor-user {
+  display: block;
+  font-size: 0.74rem;
+  color: #6b7280;
+}
+
+.cp-num-badge {
+  display: inline-block;
+  min-width: 28px;
+  text-align: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.8rem;
+}
+
+.cp-badge-adm {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.cp-badge-upg {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.cp-badge-zero {
+  background: #f3f4f6;
+  color: #9ca3af;
+  font-weight: 600;
+}
+
+.cp-amt-today {
+  font-weight: 700;
+  color: #065f46;
+  white-space: nowrap;
+}
+
+.cp-amt-month {
+  font-weight: 800;
+  color: #111111;
+  white-space: nowrap;
+}
+
+.cp-amt-zero {
+  color: #9ca3af;
+  font-weight: 500;
+}
+
+.cp-table tfoot td {
+  background: #f9fafb;
+  border-top: 2px solid #d1d5db;
+  padding: 11px 12px;
+  font-weight: 800;
+  color: #111111;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cp-table tfoot td:first-child {
+  text-align: left;
+  color: #d32017;
+  text-transform: uppercase;
+  font-size: 0.78rem;
+  letter-spacing: 0.03em;
+}
+
+.cp-empty {
+  text-align: center;
+  padding: 20px;
+  color: #6b7280;
+  font-size: 0.88rem;
+}

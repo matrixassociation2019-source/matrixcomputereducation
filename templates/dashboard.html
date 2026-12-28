@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Command Center | Dashboard{% endblock %}
 
 {% block extra_css %}
@@ -174,6 +175,10 @@
   .ws-card p { font-size: 0.82rem; color: #4b5563; margin: 0 0 12px; line-height: 1.4; }
   .ws-footer { display: flex; justify-content: space-between; align-items: center; font-size: 0.78rem; font-weight: 700; }
 </style>
+
+{% if is_manager %}
+  <link rel="stylesheet" href="{% static 'dashboard/css/counsellor_performance.css' %}">
+{% endif %}
 {% endblock %}
 
 {% block content %}
@@ -261,6 +266,11 @@
       </a>
     {% endfor %}
   </section>
+{% endif %}
+
+<!-- MANAGER-ONLY: COUNSELLOR PERFORMANCE TABLE -->
+{% if is_manager and counsellor_perf %}
+  {% include "dashboard/partials/counsellor_performance_table.html" %}
 {% endif %}
 
 <!-- ZONE 3: "NEEDS ATTENTION TODAY" — 2-COLUMN ACTION QUEUE -->
@@ -526,4 +536,10 @@
   </section>
 {% endif %}
 
+{% endblock %}
+
+{% block extra_js %}
+  {% if is_manager and counsellor_perf %}
+    <script src="{% static 'dashboard/js/counsellor_performance.js' %}" defer></script>
+  {% endif %}
 {% endblock %}
